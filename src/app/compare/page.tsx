@@ -32,6 +32,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Files, Upload, GitCompare, Loader2 } from 'lucide-react';
 import { getTemplateFileNames } from '@/lib/actions';
 import { compareFiles } from '@/lib/compare-actions';
+import { PageHeader } from '@/components/page-header';
 
 
 const CompareSchema = z.object({
@@ -46,6 +47,7 @@ type CompareFormValues = z.infer<typeof CompareSchema>;
 export default function ComparePage() {
   const [isComparing, setIsComparing] = React.useState(false);
   const [differences, setDifferences] = React.useState<string[]>([]);
+  const [hasCompared, setHasCompared] = React.useState(false);
   const [templates, setTemplates] = React.useState<{value: string, label: string}[]>([]);
   const { toast } = useToast();
 
@@ -70,6 +72,7 @@ export default function ComparePage() {
   async function onSubmit(data: CompareFormValues) {
     setIsComparing(true);
     setDifferences([]);
+    setHasCompared(false);
 
     const file = data.userFile[0];
     if (!file) {
@@ -83,6 +86,7 @@ export default function ComparePage() {
     try {
       const result = await compareFiles(fileContent, data.templateFile);
       setDifferences(result);
+      setHasCompared(true);
       if (result.length === 0) {
         toast({ title: 'No Differences Found', description: 'The two files are identical.' });
       }
@@ -99,47 +103,56 @@ export default function ComparePage() {
   }
 
   return (
-    <div className="flex w-full flex-col items-center justify-center">
-      <main className="w-full max-w-2xl">
-        <Card className="w-full shadow-2xl">
-          <CardHeader>
-            <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
-              <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-lg bg-primary shadow-md">
-                <Files className="h-8 w-8 text-primary-foreground" />
-              </div>
-              <div className="flex-grow">
-                <CardTitle className="text-3xl font-headline">
-                  Compare JSON
-                </CardTitle>
-                <CardDescription className="mt-1">
-                  Upload a JSON file and select a template to compare.
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <Form {...form}>
-              <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
-                <div className="grid grid-cols-1 items-start gap-6 sm:grid-cols-2">
+    <div className="w-full space-y-4">
+      <PageHeader
+        eyebrow="Configuration / Validation"
+        title="Compare JSON"
+        description="Compare a selected JSON file with a template from the current catalog."
+      />
+      <Card className="w-full border-border/80">
+        <CardHeader className="p-4 pb-2 sm:px-5">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Files aria-hidden="true" className="size-4 text-primary" />
+            Comparison inputs
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Choose the source file and the template to compare against.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="p-4 pt-3 sm:p-5 sm:pt-3">
+          <Form {...form}>
+            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <section className="min-w-0 space-y-2 rounded-lg border border-border/80 bg-background/35 p-3 sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <Upload aria-hidden="true" className="size-4 text-primary" />
+                    Source file
+                  </div>
                   <FormField
                     control={form.control}
                     name="userFile"
                     render={() => (
                       <FormItem>
-                        <FormLabel className="flex items-center gap-1"><Upload className="size-4" />Your JSON File</FormLabel>
+                        <FormLabel>Source JSON File</FormLabel>
                         <FormControl>
-                          <Input type="file" accept=".json" {...fileRef} />
+                          <Input type="file" accept=".json" {...fileRef} className="h-10 text-sm" />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
+                </section>
+                <section className="min-w-0 space-y-2 rounded-lg border border-border/80 bg-background/35 p-3 sm:p-4">
+                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <GitCompare aria-hidden="true" className="size-4 text-primary" />
+                    Reference template
+                  </div>
                   <FormField
                     control={form.control}
                     name="templateFile"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel className="flex items-center gap-2"><GitCompare className="size-4" />Template to Compare</FormLabel>
+                        <FormLabel>Reference Template</FormLabel>
                         <Select onValueChange={field.onChange} defaultValue={field.value}>
                           <FormControl>
                             <SelectTrigger>
@@ -147,8 +160,10 @@ export default function ComparePage() {
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
-                            {templates.map((t) => (
-                              <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                            {templates.map((template) => (
+                              <SelectItem key={template.value} value={template.value}>
+                                {template.label}
+                              </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -156,41 +171,62 @@ export default function ComparePage() {
                       </FormItem>
                     )}
                   />
-                </div>
-                <div className="flex justify-end pt-4">
-                  <Button type="submit" size="lg" disabled={isComparing}>
-                    {isComparing ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Comparing...
-                      </>
-                    ) : (
-                      <>
-                        <GitCompare className="mr-2 h-4 w-4" />
-                        Compare Files
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </form>
-            </Form>
-
-            {differences.length > 0 && (
-              <div className="mt-8">
-                <h3 className="text-lg font-semibold mb-4">Differences Found:</h3>
-                <Card className="max-h-96 overflow-y-auto bg-muted/50 p-4">
-                  <pre className="text-sm text-foreground whitespace-pre-wrap">
-                    {differences.join('\n')}
-                  </pre>
-                </Card>
+                </section>
               </div>
-            )}
-          </CardContent>
-        </Card>
-      </main>
-      <footer className="mt-8 text-center text-sm text-muted-foreground">
-        <p>&copy; {new Date().getFullYear()} Ateme Titan Configurator. All rights reserved.</p>
-      </footer>
+              <div className="flex justify-end border-t border-border pt-3">
+                <Button type="submit" size="lg" className="h-10 w-full sm:w-auto" disabled={isComparing}>
+                  {isComparing ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Comparing...
+                    </>
+                  ) : (
+                    <>
+                      <GitCompare className="mr-2 h-4 w-4" />
+                      Compare Files
+                    </>
+                  )}
+                </Button>
+              </div>
+            </form>
+          </Form>
+        </CardContent>
+      </Card>
+
+      {!hasCompared && (
+        <div className="flex min-h-32 items-center justify-center rounded-lg border border-dashed border-border bg-card/30 px-5 py-7 text-center">
+          <div className="max-w-md space-y-2">
+            <Files aria-hidden="true" className="mx-auto size-5 text-muted-foreground" />
+            <h2 className="text-sm font-semibold">Ready to compare</h2>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Choose a source JSON file and a catalog template, then run the comparison to see its existing results here.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {hasCompared && differences.length === 0 && (
+        <div role="status" className="flex min-h-28 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-5 py-6 text-center">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold">No differences found</h2>
+            <p className="text-xs text-muted-foreground">The two files are identical.</p>
+          </div>
+        </div>
+      )}
+
+      {hasCompared && differences.length > 0 && (
+        <section aria-live="polite" className="min-w-0 space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="size-2 rounded-full bg-primary" />
+            <h2 className="text-sm font-semibold">Differences Found</h2>
+          </div>
+          <Card className="max-h-[calc(100svh-19rem)] min-h-48 min-w-0 overflow-auto border-border/80 bg-card/70">
+            <pre className="whitespace-pre-wrap break-words p-4 font-mono text-xs leading-5 text-foreground sm:p-5 sm:text-[13px]">
+              {differences.join('\n')}
+            </pre>
+          </Card>
+        </section>
+      )}
     </div>
   );
 }

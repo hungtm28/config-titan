@@ -1,5 +1,23 @@
 # Nhật ký thay đổi và baseline
 
+## 2026-12-04 — Phase 3 UI Polish & Acceptance (App v0.3.0)
+
+- Tinh chỉnh Sidebar theo nhóm, Dashboard registry cards, Configurator Summary/progress, Compare empty/result state và Audit table density/scroll/resize; giảm Card lồng nhau trong Ateme Editor.
+- Giữ nguyên route, chức năng, Compare algorithm, Audit data extraction, Configurator business logic, JSON output và JSON Template V13.
+- Browser acceptance: routes, theme/sidebar, responsive, Configurator server action, Compare synthetic/identical results, Audit synthetic filter/sort/resize, Ateme editor interaction và Checklist target.
+- Integrated browser không cung cấp download event cho `blob:`/`data:` anchor; đã xác nhận export anchor được gọi, nhưng cần kiểm tra file đã lưu bằng browser thật trước release. Chi tiết ở [UI_FOUNDATION_REPORT.md](UI_FOUNDATION_REPORT.md) và [TEST_CASES.md](TEST_CASES.md).
+- Validation: build/typecheck/lint đạt; regression 5/5, Golden Master 40/40, catalog 18/18. Production build chạy trên bản sao cô lập để tránh ảnh hưởng server port 3000.
+- Không cập nhật dependencies, không đổi App Version v0.3.0, không commit/push/deploy.
+
+## Phase 3 – UI Foundation (App v0.3.0)
+
+- Thay trang gốc redirect bằng Overview Dashboard; thêm App Shell, navigation registry, Sidebar, Header, Status Bar và design tokens dùng chung.
+- Bổ sung Dark/Light/System theme với lưu lựa chọn, cùng Settings và About; route nghiệp vụ cũ và checklist external link được giữ.
+- Đồng bộ phần trình bày Configurator, Compare JSON, Audit Profile và Ateme Editor; không thay đổi logic nghiệp vụ hoặc cấu trúc JSON tạo ra.
+- Thêm tài liệu [UI_DESIGN_SYSTEM.md](UI_DESIGN_SYSTEM.md) và [UI_FOUNDATION_REPORT.md](UI_FOUNDATION_REPORT.md).
+- Không thêm dependency, không thay đổi template/mapping, không commit/push/deploy. Phase 3.1/4 chưa triển khai.
+- Kiểm tra: production build, typecheck, lint, regression 5/5 (Golden Master 40/40), template catalog 18/18 và browser smoke test các route/theme/responsive.
+
 ## 2026-12-04 — Chuẩn hóa tài liệu context
 
 - Thêm bộ tài liệu kiến trúc, chức năng, quy tắc template, roadmap và test cases.

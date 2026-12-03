@@ -2,7 +2,7 @@
 
 ## Mục đích và phạm vi khảo sát
 
-Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. Repository hiện tại chứa các chức năng Configurator, Compare JSON, Audit Profile và một trang chỉnh sửa template cũ; đây chưa phải bộ công cụ modular hoàn chỉnh.
+Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. App hiện tại là **v0.3.0**. UI Foundation cung cấp dashboard và App Shell dùng chung; các công cụ tương lai vẫn chưa được triển khai.
 
 Tài liệu này được lập từ source, cấu hình, danh mục template và lịch sử Git sẵn có tại thời điểm khảo sát. Không thực hiện thay đổi source nghiệp vụ, JSON template, mapping hay dependencies. Nội dung không sao chép địa chỉ mạng, VLAN, URL vận hành hoặc credential.
 
@@ -33,7 +33,7 @@ Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `
 | `public/templates/` | 18 JSON cấu hình cùng `index.json` dùng làm danh mục. JSON được phân phối như static assets. |
 | `docs/blueprint.md` | Blueprint cũ, tên Ateme Titan Configurator; chưa phản ánh đầy đủ mã hiện tại. |
 
-`src/app/page.tsx` chuyển hướng `/` sang `/configurator`. Layout tạo sidebar điều hướng Configurator, Compare JSON, Audit Profile và liên kết checklist bên ngoài. Route `/ateme` không nằm trong sidebar.
+`src/app/page.tsx` hiển thị Overview Dashboard tại `/`. `AppShell` cung cấp Header, Sidebar, vùng làm việc và Status Bar dùng chung. Navigation registry đặt trong `src/lib/navigation.ts`; các module chưa triển khai chỉ hiển thị Coming Soon, không có route. Các route `/configurator`, `/compare`, `/audit`, `/ateme` được giữ nguyên; `/ateme` được gắn nhãn Legacy và có thể truy cập từ sidebar. `/settings` chỉ có tùy chọn theme hoạt động; `/about` phân biệt version ứng dụng và chuẩn template.
 
 ## Luồng dữ liệu hiện tại
 
@@ -57,11 +57,15 @@ Không thấy database, API nghiệp vụ riêng, đăng nhập/ủy quyền ho�
 
 ## Chức năng đang có
 
-- Tạo/tải JSON từ template; lựa chọn site, loại IP/output và tùy chỉnh logo/position.
-- So sánh file JSON với một template, hiển thị thêm/xóa/cập nhật.
-- Audit profile sang bảng có lọc/sắp xếp/resize cột và xuất CSV.
-- Trang `/ateme` chỉnh sửa/export template ở mức generic nhưng có giới hạn với JSON dạng array; trang không được liên kết trong sidebar.
-- Điều hướng tới checklist dạng spreadsheet bên ngoài.
+- Overview Dashboard hiển thị số lượng entry theo catalog, App Version, JSON Template Standard và các module đang có/được đề hoạch; không hiển thị số liệu monitoring giả.
+- App Shell có Sidebar thu gọn/mở rộng, active state theo route, tooltips khi thu gọn, menu responsive và trạng thái sidebar được ghi nhớ.
+- Dark/Light/System theme được lưu theo lựa chọn; mặc định Dark. System đồng bộ với tùy chọn hệ điều hành.
+- Configurator tạo/tải JSON từ template; giao diện nhóm lựa chọn site, loại IP/output, logo và tùy chọn cấu hình.
+- Compare JSON nhận file, chọn template và hiển thị diff; Audit Profile lọc/sắp xếp/resize bảng, tải CSV và xóa bảng.
+- Trang `/ateme` giữ editor/export legacy với giới hạn hiện có đối với JSON dạng array.
+- Checklist tiếp tục mở spreadsheet hiện hữu ở tab mới.
+
+JSON Template Standard V13 là nhãn metadata theo quy ước dự án; không được suy ra từ field API của từng thiết bị. Version ứng dụng được lấy từ `package.json`.
 
 Chi tiết thao tác, giới hạn và các trường hợp chưa được hỗ trợ nằm trong [FEATURES.md](FEATURES.md).
 
@@ -75,13 +79,13 @@ Chi tiết thao tác, giới hạn và các trường hợp chưa được hỗ 
 
 Danh sách technical debt và đề xuất modular chi tiết tại [ARCHITECTURE.md](ARCHITECTURE.md) và [ROADMAP.md](ROADMAP.md).
 
-## Lệnh làm việc
+## Baseline kiểm tra sau UI Foundation
 
 ```text
-npm run dev
 npm run typecheck
 npm run lint
+npm run test:regression
 npm run build
 ```
 
-Chưa chạy test tự động vì repository không khai báo test script. Không chạy build/lint trong bước phân tích tài liệu này; việc tạo tài liệu không thay đổi runtime code.
+Phase 3 UI Foundation được kiểm tra với typecheck, lint, regression (5/5, gồm Golden Master 40/40), production build và browser smoke test các route chính; 18/18 template entry khớp tên file theo regression suite. Browser smoke test bao gồm theme persistence, sidebar cookie state, các route cũ/mới và viewport mobile không tràn ngang. Đây không thay thế kiểm thử nghiệp vụ thủ công cho mọi trường hợp.

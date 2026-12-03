@@ -2,6 +2,12 @@
 
 Đây là đề xuất để chủ dự án xem xét, không phải kế hoạch đã duyệt. Không có tính năng nào trong danh sách tương lai được triển khai trong giai đoạn chuẩn hóa tài liệu.
 
+## Trạng thái hiện tại
+
+- **Phase 3 – UI Foundation: hoàn tất.** App Shell, sidebar/navigation registry, dashboard, Dark/Light/System, Settings/About và đồng bộ trình bày các route hiện có đã được đưa vào; App Version là v0.3.0.
+- Golden Master và business logic không đổi; các module tương lai trong sidebar/dashboard vẫn chỉ là Coming Soon.
+- **Phase 3.1 và Phase 4 chưa bắt đầu.** Các hạng mục bên dưới vẫn là đề xuất, cần chủ dự án duyệt trước khi triển khai.
+
 ## Nguyên tắc sắp xếp
 
 - Ưu tiên bảo toàn behavior và đầu ra JSON trước mở rộng.

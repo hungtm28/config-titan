@@ -6,13 +6,15 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 
 | Chức năng | Vị trí | Mô tả |
 |---|---|---|
-| Trang mặc định | `src/app/page.tsx` | Chuyển `/` sang `/configurator`. |
-| TITAN Configurator | `src/app/configurator/`, `src/components/configurator-form.tsx`, `src/lib/actions.ts` | Chọn template/site/loại IP/output/logo/vị trí; tạo và tải JSON. |
-| Compare JSON | `src/app/compare/`, `src/lib/compare-actions.ts` | Tải một file JSON, chọn template, xem khác biệt thêm/xóa/cập nhật. |
-| Audit Profile | `src/app/audit/` | Đọc JSON tại browser, trích muxer profiles, bảng lọc/sắp xếp/resize, tải CSV, xóa bảng. |
-| Editor cũ `/ateme` | `src/app/ateme/` | Tải template, render form generic cho scalar, export JSON; không có link sidebar và không xử lý tốt arrays. |
-| Checklist | `src/app/layout.tsx` | Mở spreadsheet bên ngoài trong tab mới; nội dung tạo checklist không nằm trong ứng dụng. |
-| Điều hướng/responsive | `src/app/layout.tsx`, `src/components/ui/sidebar.tsx`, hooks | Sidebar dùng chung; bộ component UI Radix và hook breakpoint. |
+| Overview Dashboard | `src/app/page.tsx` | Trang `/` hiển thị app metadata, catalog count, quick actions, module hiện hoạt và danh sách dự kiến; không giả lập telemetry. |
+| TITAN Configurator | `src/app/configurator/`, `src/components/configurator-form.tsx`, `src/lib/actions.ts` | Chọn template/site/loại IP/output/logo/vị trí; tạo và tải JSON. UI được nhóm lại, logic generation giữ nguyên. |
+| Compare JSON | `src/app/compare/`, `src/lib/compare-actions.ts` | Tải một file JSON, chọn template, xem khác biệt thêm/xóa/cập nhật; thuật toán không đổi. |
+| Audit Profile | `src/app/audit/` | Đọc JSON tại browser, trích muxer profiles, bảng lọc/sắp xếp/resize, tải CSV, xóa bảng; giữ nguyên toàn bộ cột. |
+| Editor cũ `/ateme` | `src/app/ateme/` | Tải template, render form generic cho scalar, export JSON; được liên kết ở sidebar như Legacy và vẫn có giới hạn array hiện hữu. |
+| Checklist | `src/lib/navigation.ts` | Mở spreadsheet hiện hữu trong tab mới; nội dung tạo checklist không nằm trong ứng dụng. |
+| App Shell / Navigation | `src/components/app-shell.tsx`, `src/components/app-sidebar.tsx`, `src/components/app-header.tsx`, `src/lib/navigation.ts` | Sidebar theo nhóm, active route, collapse/tooltip, header theo ngữ cảnh, responsive navigation; Coming Soon không điều hướng. |
+| Theme | `src/components/theme-provider.tsx`, `src/app/globals.css`, `/settings` | Hỗ trợ Dark/Light/System, Dark mặc định, lưu lựa chọn bằng cookie và đồng bộ System với OS. |
+| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version lấy từ package metadata; Template Standard V13 là metadata riêng, không phải app version. |
 | Toast | `src/hooks/use-toast.ts`, UI toast | Thông báo thành công/lỗi; chỉ giữ tối đa một toast trong state. |
 | Genkit dev entrypoint | `src/ai/` | Cấu hình plugin Google GenAI, nhưng không thấy flow/user-facing feature đang gọi. |
 
@@ -75,8 +77,10 @@ Trang tải catalog và template từ `public/templates`, tạo input text cho s
 
 ## Chức năng phụ và UI
 
-- Sidebar mở Configurator, Compare JSON, Audit Profile và checklist spreadsheet ngoài ứng dụng.
-- Root route redirect; page titles/metadata hiện còn mang tên Ateme Titan Configurator và nhãn `V14`.
+- Sidebar điều hướng Dashboard, các route hoạt động, Checklist bên ngoài, Settings/About; `/ateme` được đánh dấu Legacy.
+- Planned modules chỉ là item không điều hướng, có nhãn Coming Soon; không hiển thị dữ liệu mô phỏng.
+- Settings hiện chỉ có theme preference thực sự hoạt động; About và Status Bar hiển thị riêng App Version và Template Standard.
+- App metadata mặc định là Headend Studio; App Version hiện là v0.3.0.
 - Shared UI gồm form controls, dialogs, tables, tabs, menus, sidebar, charts và các primitives Radix/shadcn. Không phải toàn bộ primitive đều được dùng bởi feature.
 - `placeholder-images.json` hiện rỗng; helper placeholder image không tham gia luồng chính.
 - Genkit được cấu hình với model Google GenAI, nhưng không thấy flow nào được import từ `src/ai/dev.ts` hoặc gọi từ các route hiện tại.
