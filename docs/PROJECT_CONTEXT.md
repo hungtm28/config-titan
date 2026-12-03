@@ -16,7 +16,7 @@ Tài liệu này được lập từ source, cấu hình, danh mục template v�
 - Có dependencies Firebase, Genkit và Google GenAI; tuy nhiên trong source được khảo sát, không thấy luồng UI nghiệp vụ gọi Genkit/Firebase. `src/ai/genkit.ts` khởi tạo model và `src/ai/dev.ts` hiện chỉ là entrypoint trống.
 - Package manager hiện thể hiện qua `package-lock.json`; scripts nằm trong `package.json`.
 
-Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `genkit:dev`, `genkit:watch`. Không có script test riêng. `next.config.ts` cấu hình bỏ qua lỗi TypeScript/ESLint khi build; do vậy build thành công không thay thế typecheck/lint.
+Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `genkit:dev`, `genkit:watch`. Build chạy typecheck và lint; lint dùng preset Next.js Core Web Vitals. Golden Master/regression dùng fixture tổng hợp và chỉ lưu hash output.
 
 ## Kiến trúc và cấu trúc thư mục
 
@@ -70,8 +70,8 @@ Chi tiết thao tác, giới hạn và các trường hợp chưa được hỗ 
 - Server actions tin vào tên template truyền vào và dựng URL fetch dựa trên `host`/`x-forwarded-proto` của request. Cần coi đây là ranh giới tin cậy cần hardening trước khi public rộng; dùng danh mục allowlist và origin cấu hình đáng tin cậy thay vì đầu vào request.
 - File JSON upload chưa thấy giới hạn kích thước/độ phức tạp. Parse sâu hoặc diff file lớn có thể tiêu tốn bộ nhớ/thời gian.
 - Dữ liệu cấu hình có thể chứa thông tin vận hành nhạy cảm. Cần hạn chế log, truyền tải và retention; không đưa nội dung file lên dịch vụ AI/telemetry bên ngoài nếu chưa có chính sách được duyệt.
-- Một tên template trong index khác hoa/thường so với file tương ứng. Máy Windows hiện tại không phân biệt hoa/thường; môi trường Linux có thể phân biệt.
-- Có `any` dày trong xử lý JSON, logic domain còn tập trung trong server action, test suite chưa được khai báo và build bỏ qua kiểm tra.
+- Lỗi casing của template catalog đã được sửa bằng cách đổi casing filename, không đổi nội dung JSON; 18/18 URL catalog trả HTTP 200 trong production server local. Xem [BASELINE_VALIDATION.md](BASELINE_VALIDATION.md).
+- Vẫn còn `any` trong một số luồng JSON/client legacy; logic domain còn tập trung trong server action. Đây là technical debt chưa được xử lý trong Phase 2.1.
 
 Danh sách technical debt và đề xuất modular chi tiết tại [ARCHITECTURE.md](ARCHITECTURE.md) và [ROADMAP.md](ROADMAP.md).
 

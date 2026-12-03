@@ -2,7 +2,17 @@
 
 ## Trạng thái hiện tại
 
-Repository chưa khai báo test script/test suite trong `package.json`. Bảng dưới là kế hoạch kiểm thử dựa trên behavior đọc được từ source; chưa phải kết quả chạy tự động. Dùng fixture đã khử dữ liệu mạng/credential, không commit JSON vận hành.
+Repository có script `npm run test:regression` dùng Node test runner. Các test tự động hiện bao gồm Golden Master generation trên template đã sanitize, mapping rules bằng dữ liệu tổng hợp, Compare JSON, catalog filenames/JSON validity và tồn tại các App Router pages. Các mục dưới đây ngoài phạm vi tự động hóa hiện tại vẫn là kế hoạch/manual regression. Dùng fixture đã khử dữ liệu mạng/credential; không commit JSON vận hành.
+
+## Kiểm thử tự động hiện có
+
+| Nhóm | Coverage hiện tại | Giới hạn |
+|---|---|---|
+| JSON Generation / Golden Master | SHA-256 output cho 18 template đã sanitize; mapping case dùng TEST-NET; codec/site/IP type matrix; logo positions. | Không chứa output/template nguyên bản; synthetic mapping không xác nhận giá trị/rule vận hành production. |
+| Template Catalog | Có đúng 18 entry; tên khớp filename phân biệt hoa/thường; mọi template parse thành JSON. | HTTP static responses được kiểm tra riêng khi chạy production server. |
+| Compare JSON | Không khác biệt và cập nhật nested scalar với fixture synthetic. | Chưa bao phủ hết formatter/array/file-size behavior. |
+| Routes | Kiểm tra các page files hiện hữu; production smoke test kiểm tra HTTP status. | Chưa có browser/e2e runner. |
+| Audit / Checklist / Export UI | Chưa tự động hóa. | Là regression thủ công theo các bảng bên dưới; chưa có tooling browser được phê duyệt. |
 
 ## Configurator / JSON generation
 
@@ -65,4 +75,4 @@ npm run lint
 npm run build
 ```
 
-Build hiện cấu hình bỏ qua TypeScript/ESLint error; chạy riêng typecheck/lint khi có thay đổi mã. Chưa thực hiện các lệnh này trong đợt tài liệu vì không đổi mã runtime. Khi thêm test suite, chạy các case cấu hình bằng fixture đã khử nhạy cảm và không gọi dịch vụ mạng thật.
+Build hiện chạy lint và type validation; chạy `npm run test:regression` cho Golden Master/catalog/Compare tests. Các regression case cấu hình dùng fixture đã khử nhạy cảm và không gọi dịch vụ mạng thật. Audit UI, Checklist và browser download/export vẫn cần kiểm thử thủ công cho tới khi có browser test tooling được phê duyệt.

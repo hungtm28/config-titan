@@ -22,8 +22,8 @@
 - Bám theo conventions và helper hiện có; không suy luận cấu hình thiết bị từ tên template nếu không có bằng chứng.
 - Mọi thay đổi template phải được xem như thay đổi cấu hình thiết bị có rủi ro vận hành. So sánh JSON trước/sau và yêu cầu xác nhận của người phụ trách.
 - Xem [docs/TEMPLATE_RULES.md](docs/TEMPLATE_RULES.md) để hiểu các quy tắc hiện tại; tài liệu đó mô tả hành vi đang có, không phải khuyến nghị sửa đổi.
-- Chạy kiểm tra nhỏ nhất phù hợp. Các lệnh `npm run typecheck`, `npm run lint` và `npm run build` được định nghĩa trong `package.json`; lưu ý cấu hình build bỏ qua lỗi TypeScript và ESLint.
-- Chưa có test script hoặc test suite riêng trong `package.json` tại thời điểm ghi tài liệu. Các kịch bản đề xuất ở [docs/TEST_CASES.md](docs/TEST_CASES.md) không đồng nghĩa đã được tự động hóa.
+- Chạy kiểm tra nhỏ nhất phù hợp: `npm run typecheck`, `npm run lint`, `npm run test:regression` và `npm run build`. Build hiện chạy typecheck và lint; không bật tùy chọn bỏ qua lỗi.
+- `npm run test:regression` dùng Node test runner với fixture tổng hợp; Golden Master chỉ lưu SHA-256, không lưu JSON cấu hình/output nguyên bản. Các kịch bản trong [docs/TEST_CASES.md](docs/TEST_CASES.md) phân biệt rõ kiểm thử tự động và kiểm thử thủ công còn cần làm.
 - Không ghi dữ liệu người dùng hoặc nội dung JSON cấu hình nhạy cảm vào log. Khi tạo ví dụ, dùng dữ liệu giả lập không định tuyến được.
 
 ## Phân biệt trạng thái

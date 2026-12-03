@@ -5,7 +5,7 @@ import { detailedDiff } from 'deep-object-diff';
 
 // Helper to get base URL
 async function getBaseUrl() {
-  const heads = headers();
+  const heads = await headers();
   const protocol = heads.get('x-forwarded-proto') || 'http';
   const host = heads.get('host');
   return `${protocol}://${host}`;

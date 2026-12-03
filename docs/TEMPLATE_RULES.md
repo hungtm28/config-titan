@@ -13,7 +13,7 @@
 - Danh mục hiện có 18 JSON cấu hình, có root dạng array. Một số file chứa nhiều job trong array, số khác chứa một job.
 - Shape thường gặp gồm `Name`, `Device.Template`, `Input`, `Outputs`, `Tracks`, `FormatConfigurations`, `TSMuxer` và `State`; không phải field nào cũng đồng nhất giữa các file.
 - Mỗi template có nhiều profile/track/output. Không giả định mọi template cùng số lượng hoặc cùng index mapping.
-- Có khác biệt hoa/thường giữa một tên trong catalog và tên file tương ứng. Windows hiện tại resolve được, nhưng môi trường phân biệt hoa-thường có thể không.
+- Filename catalog đã được đồng bộ casing với file thực tế trong Phase 2.1; 18/18 URL trả HTTP 200 trong production server local. Giữ kiểm tra casing chính xác để tránh tái phát trên filesystem phân biệt hoa/thường. Xem [BASELINE_VALIDATION.md](BASELINE_VALIDATION.md).
 - Đọc file trong repository cần được thực hiện có kiểm soát; không dán nội dung template nguyên bản vào tài liệu, issue công khai, prompt ngoài phạm vi hoặc log.
 
 ## 3. Luồng tạo JSON hiện tại

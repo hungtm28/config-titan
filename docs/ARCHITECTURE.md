@@ -113,9 +113,9 @@ Tên trên là hướng tổ chức mục tiêu; không tạo sẵn thư mục/m
 | Trung bình | Audit ánh xạ profile theo index giữa muxer profile và output; CSV export từ `data` gốc | Có giả định về thứ tự; CSV không phản ánh sorting/filter hiện tại. |
 | Trung bình | UI Audit không có cột PID; logic hiện tại không kiểm tra tính hợp lệ PID | Audit Profile không phải PID validator. |
 | Trung bình | Editor `/ateme` không render phần tử object bên trong array; scalar đổi thành string | Không phù hợp với shape template hiện có; không nên coi là editor tổng quát tin cậy. |
-| Thấp | Tên template có khác biệt hoa/thường index-vs-file; label dùng replace case-sensitive | Hiển thị đuôi file hoặc lỗi phân phối ở filesystem phân biệt hoa thường. |
+| Đã khắc phục Phase 2.1 | Filename template catalog từng khác casing; đã đổi casing filename, giữ nguyên nội dung JSON | 18/18 entry chính xác và được kiểm tra bởi regression test/production local smoke test. |
 | Thấp | Genkit/Firebase dependencies và config chưa gắn với luồng sản phẩm đang thấy; README còn starter text | Bề mặt dependency/bảo trì dư thừa và tài liệu nền chưa cập nhật. |
-| Thấp | `next.config.ts` bỏ qua TS/lint khi build; scripts chưa có test | Build không đảm bảo chất lượng type/lint; regression khó phát hiện. |
+| Đã khắc phục Phase 2.1 | Build trước đây bỏ qua TS/lint; chưa có regression script | Build hiện chạy lint/type validation; có regression suite Golden Master cơ bản, nhưng chưa có browser e2e cho mọi chức năng. |
 
 Rủi ro CSV: trường lấy từ JSON không tin cậy có thể được Excel/ứng dụng bảng tính diễn giải như công thức. Nếu mở rộng export, cần escaping theo threat model và test an toàn.
 
