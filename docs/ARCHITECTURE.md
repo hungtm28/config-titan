@@ -2,25 +2,29 @@
 
 ## 1. Kiến trúc hiện tại
 
-Ứng dụng là một Next.js monolith dùng App Router, chưa có ranh giới domain/module rõ ràng.
+Ứng dụng là một Next.js monolith dùng App Router. Phase 3 bổ sung ranh giới presentation dùng chung và navigation registry; ranh giới business domain/module vẫn chưa được tách rộng.
 
 ```text
 Browser
+  ├─ App Shell: Sidebar + Header + Status Bar + Theme Provider
+  ├─ Dashboard: catalog count + project metadata + active/planned modules
   ├─ Configurator UI ── Server Actions ── public/templates + ip-mapping-rules.json
   ├─ Compare UI ─────── Server Actions ── public/templates + deep-object-diff
   ├─ Audit UI ───────── xử lý JSON/CSV cục bộ trong trình duyệt
   └─ /ateme ─────────── fetch static templates, edit thử và export
-
-App shell: src/app/layout.tsx + sidebar + shared UI components
 ```
 
 Route chính:
 
-- `/` → redirect `/configurator`.
+- `/` → Overview Dashboard.
 - `/configurator` → `ConfiguratorForm`, gọi `getTemplateFileNames()` và `generateJson()`.
 - `/compare` → upload file, gọi `compareFiles()`.
 - `/audit` → xử lý tại client, không dùng server action.
-- `/ateme` → trang editor cũ, không có link ở sidebar.
+- `/ateme` → trang editor cũ, được gắn nhãn Legacy và có link ở sidebar.
+- `/settings` → tùy chọn theme Dark/Light/System.
+- `/about` → hiển thị app version độc lập với JSON Template Standard.
+
+`src/components/app-shell.tsx` ghép các thành phần dùng chung; `app-sidebar.tsx`, `app-header.tsx`, `app-status-bar.tsx` và `theme-provider.tsx` giữ phần trình bày/ưu tiên giao diện. `src/lib/navigation.ts` là registry điều hướng; mục Coming Soon không có `href`. Design tokens và media rules nằm trong `src/app/globals.css`. `src/lib/project-metadata.ts` lấy App Version từ package metadata và định nghĩa nhãn JSON Template Standard V13.
 
 `actions.ts` đang gánh đọc template, phân loại URL, chọn rule, đổi VLAN/interface, đặt tên, sửa logo và serialize. `compare-actions.ts` kết hợp đọc template, diff và format. `definitions.ts` chỉ mô tả một phần schema; phần lớn thao tác JSON dùng `any`. `public/templates` vừa là dữ liệu cấu hình gốc vừa là nguồn runtime.
 
@@ -124,3 +128,11 @@ Shared chart primitive hiện tạo CSS bằng `dangerouslySetInnerHTML` từ `C
 ## 7. Lộ trình chuyển đổi an toàn
 
 Thực hiện theo các gate trong [ROADMAP.md](ROADMAP.md): trước tiên đặc tả hành vi/contract, sau đó kiểm thử characterization; chỉ refactor khi người phụ trách duyệt. Mỗi bước phải chứng minh JSON generated trước/sau tương đương cho các trường không được phép đổi.
+
+## 8. UI Foundation đã triển khai
+
+- Shared UI/App Shell áp dụng trên tất cả App Router pages, giữ nguyên route nghiệp vụ cũ.
+- Navigation/module registry tách cấu hình route hoạt động, external checklist, legacy route và mục Coming Soon.
+- Theme state lưu bằng cookie `theme`; trạng thái sidebar dùng cookie `sidebar_state`. Đây chỉ là tùy chọn UX, không phải cơ chế authentication/authorization.
+- Dashboard lấy số lượng template từ catalog import ở server component; phiên bản app lấy từ `package.json`. Nhãn V13 là chuẩn dự án, không được suy diễn từ `ApiVersion`.
+- Không thay đổi server actions, template JSON, mapping, codec, PID, thuật toán Compare, Audit extraction hoặc cấu trúc JSON tạo ra.

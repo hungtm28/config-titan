@@ -16,6 +16,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardFooter } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PageHeader } from '@/components/page-header';
+import { FileJson2 } from 'lucide-react';
 
 
 // Helper function to safely get nested properties
@@ -58,8 +60,9 @@ function Filter({ column }: { column: Column<any, unknown> }) {
       type="text"
       value={(columnFilterValue ?? '') as string}
       onChange={e => column.setFilterValue(e.target.value)}
-      placeholder={`Search...`}
-      className="h-8 p-1 w-full border-input"
+      aria-label={`Filter ${column.id}`}
+      placeholder="Filter"
+      className="h-8 min-w-[6.5rem] w-full px-2 text-xs"
       onClick={(e) => e.stopPropagation()} // Prevent sorting when clicking on the filter input
     />
   );
@@ -75,20 +78,20 @@ export default function AuditProfilePage() {
 
 
     const columns = useMemo<ColumnDef<Profile>[]>(() => [
-        { accessorKey: 'file', header: 'File', size: 150 },
-        { accessorKey: 'job_name', header: 'Job Name', size: 150 },
-        { accessorKey: 'profile', header: 'Profile', size: 60 },
-        { accessorKey: 'variantIdx', header: 'VariantIdx', size: 60 },
-        { accessorKey: 'baseRes', header: 'BaseRes', size: 100 },
-        { accessorKey: 'codec', header: 'Codec', size: 100 },
-        { accessorKey: 'bitrate', header: 'Bitrate', size: 80 },
-        { accessorKey: 'fps', header: 'FPS', size: 60 },
-        { accessorKey: 'gop', header: 'GOP', size: 60 },
-        { accessorKey: 'frame_type', header: 'Frame type', size: 100 },
-        { accessorKey: 'quality', header: 'Quality/CPUtunning', size: 120 },
-        { accessorKey: 'enabled_logos_variant', header: 'Enabled Logos (Variant)', size: 250 },
-        { accessorKey: 'enabled_logos_track', header: 'Enabled Logos (Track)', size: 250 },
-        { accessorKey: 'output', header: 'Output', size: 250 },
+        { accessorKey: 'file', header: 'File', size: 180, minSize: 160 },
+        { accessorKey: 'job_name', header: 'Job Name', size: 190, minSize: 175 },
+        { accessorKey: 'profile', header: 'Profile', size: 90, minSize: 80 },
+        { accessorKey: 'variantIdx', header: 'Variant Index', size: 110, minSize: 100 },
+        { accessorKey: 'baseRes', header: 'Base Resolution', size: 130, minSize: 120 },
+        { accessorKey: 'codec', header: 'Codec', size: 100, minSize: 95 },
+        { accessorKey: 'bitrate', header: 'Bitrate (Mbps)', size: 115, minSize: 105 },
+        { accessorKey: 'fps', header: 'Frame Rate', size: 110, minSize: 100 },
+        { accessorKey: 'gop', header: 'GOP', size: 90, minSize: 85 },
+        { accessorKey: 'frame_type', header: 'Frame Type', size: 120, minSize: 110 },
+        { accessorKey: 'quality', header: 'Quality / CPU Tuning', size: 180, minSize: 170 },
+        { accessorKey: 'enabled_logos_variant', header: 'Enabled Logos (Variant)', size: 260, minSize: 240 },
+        { accessorKey: 'enabled_logos_track', header: 'Enabled Logos (Track)', size: 260, minSize: 240 },
+        { accessorKey: 'output', header: 'Output', size: 320, minSize: 280 },
     ], []);
 
     const table = useReactTable({
@@ -119,9 +122,9 @@ export default function AuditProfilePage() {
                     const extractedProfiles = extractProfiles(jsonData, file.name);
                     setData(extractedProfiles);
                     if (extractedProfiles.length > 0) {
-                        setDebugMessage('OK (Đọc file và map profile/variant/logo/output thành công).');
+                        setDebugMessage('File parsed and profile, variant, logo, and output fields were mapped.');
                     } else {
-                        setDebugMessage('Warning: Không tìm thấy profile nào hợp lệ trong file.');
+                        setDebugMessage('No supported profiles were found in this file.');
                     }
                 } catch (error) {
                     const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred';
@@ -188,48 +191,83 @@ export default function AuditProfilePage() {
     }
 
     return (
-        <div className="flex flex-col h-full">
-            <header className="flex-shrink-0 mb-4">
-                <h1 className="text-2xl font-bold">Upload JSON → Audit Profile</h1>
-            </header>
+        <div className="flex min-h-0 w-full flex-1 flex-col gap-4">
+            <PageHeader
+                eyebrow="Configuration / Analysis"
+                title="Audit Profile"
+                description="Inspect video profiles, logos and output mappings from a JSON configuration."
+            />
 
-            <Card className="flex-1 flex flex-col min-h-0">
-                <CardHeader>
-                    <div className="flex items-start justify-between">
-                        <div className="flex items-center space-x-2">
-                            <Input id="file-upload" type="file" accept=".json" onChange={handleFileUpload} className="max-w-xs" />
-                            <Button onClick={downloadCSV} disabled={table.getCoreRowModel().rows.length === 0}>Tải CSV</Button>
-                            <Button onClick={clearTable} disabled={table.getCoreRowModel().rows.length === 0} variant="destructive">Xóa bảng</Button>
+            <Card className="flex min-h-0 flex-1 flex-col">
+                <CardHeader className="gap-3 p-3 sm:px-4">
+                    <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                        <Input
+                            id="file-upload"
+                            type="file"
+                            accept=".json"
+                            aria-label="Upload JSON file for profile audit"
+                            onChange={handleFileUpload}
+                            className="h-9 w-full text-sm sm:max-w-sm"
+                        />
+                        <div className="flex flex-wrap gap-2">
+                            <Button onClick={downloadCSV} disabled={table.getCoreRowModel().rows.length === 0} className="h-9">
+                                Export CSV
+                            </Button>
+                            <Button onClick={clearTable} disabled={table.getCoreRowModel().rows.length === 0} variant="destructive" className="h-9">
+                                Clear Table
+                            </Button>
                         </div>
                     </div>
-                    <div className='mt-4 text-sm text-muted-foreground'>
-                        - Nếu BaseRes = Custom thì BaseRes sẽ tự lấy giá trị từ Size(px) (Width x Height).<br/>
-                        - Logo hiển thị dạng: <code>file.png (Top,Left,Size)</code><br/>
-                        - Thứ tự cột theo yêu cầu: BaseRes → Codec → Bitrate → FPS → GOP
+                    <div className="grid gap-1 text-[11px] leading-4 text-muted-foreground md:grid-cols-3 md:gap-3">
+                        <p>Custom resolution uses the configured width × height.</p>
+                        <p>Logos show filename and Top, Left, Size values.</p>
+                        <p>Technical columns retain the existing order.</p>
                     </div>
-                    {debugMessage && <p className={'text-sm mt-2 font-medium ' + (data.length > 0 ? 'text-green-500' : 'text-yellow-500')}>{`Debug: ${debugMessage}`}</p>}
+                    {debugMessage && (
+                        <p role="status" className={'text-xs font-medium ' + (data.length > 0 ? 'text-emerald-500' : 'text-amber-600 dark:text-amber-400')}>
+                            {debugMessage}
+                        </p>
+                    )}
                 </CardHeader>
 
-                <CardContent className="flex-1 flex flex-col min-h-0">
-                    {/* Fixed Header */}
-                    <div className="border rounded-t-md">
-                         <Table style={{ tableLayout: 'fixed', width: table.getTotalSize() }}>
+                <CardContent className="flex min-h-0 flex-1 flex-col px-3 pb-3 sm:px-4">
+                    <div className="engineering-scrollbar min-h-0 flex-1 overflow-auto rounded-md border border-border/80">
+                        <Table
+                            aria-label="Profile audit results"
+                            containerClassName="overflow-visible"
+                            style={{ tableLayout: 'fixed', width: table.getTotalSize() }}
+                            className="table-fixed"
+                        >
                             <TableHeader>
                                 {table.getHeaderGroups().map(headerGroup => (
-                                    <TableRow key={headerGroup.id}>
+                                    <TableRow key={headerGroup.id} className="hover:bg-card">
                                         {headerGroup.headers.map(header => (
-                                            <TableHead key={header.id} style={{ width: header.getSize() }} className="p-2 relative align-top">
-                                                <div
-                                                    className={header.column.getCanSort() ? 'cursor-pointer select-none' : ''}
-                                                    onClick={header.column.getToggleSortingHandler()}
-                                                >
-                                                    {flexRender(header.column.columnDef.header, header.getContext())}
-                                                    {{ asc: ' ▲', desc: ' ▼' }[header.column.getIsSorted() as string] ?? null}
+                                            <TableHead
+                                                key={header.id}
+                                                style={{ width: header.getSize() }}
+                                                className="sticky top-0 z-20 h-auto border-r border-border/70 bg-card px-2 py-2 align-top last:border-r-0"
+                                            >
+                                                <div className="flex min-h-8 items-start gap-1">
+                                                    <button
+                                                        type="button"
+                                                        disabled={!header.column.getCanSort()}
+                                                        aria-label={`Sort by ${header.column.columnDef.header}`}
+                                                        onClick={header.column.getToggleSortingHandler()}
+                                                        className="min-w-0 flex-1 whitespace-normal break-words text-left text-xs font-semibold leading-4 text-foreground outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+                                                    >
+                                                        {flexRender(header.column.columnDef.header, header.getContext())}
+                                                    </button>
+                                                    <span aria-hidden="true" className="shrink-0 text-[10px] text-primary">
+                                                        {{ asc: '▲', desc: '▼' }[header.column.getIsSorted() as string] ?? ''}
+                                                    </span>
                                                 </div>
-                                                {header.column.getCanFilter() ? (
-                                                    <div className="mt-2"><Filter column={header.column} /></div>
-                                                ) : null}
+                                                {header.column.getCanFilter() && (
+                                                    <div className="mt-2 min-w-0">
+                                                        <Filter column={header.column} />
+                                                    </div>
+                                                )}
                                                 <div
+                                                    title={`Resize ${String(header.column.columnDef.header)} column`}
                                                     onMouseDown={header.getResizeHandler()}
                                                     onTouchStart={header.getResizeHandler()}
                                                     className={`resizer ${header.column.getIsResizing() ? 'isResizing' : ''}`}
@@ -239,26 +277,38 @@ export default function AuditProfilePage() {
                                     </TableRow>
                                 ))}
                             </TableHeader>
-                        </Table>
-                    </div>
-
-                    {/* Scrollable Body */}
-                    <div className="flex-1 overflow-y-auto border-x border-b rounded-b-md">
-                        <Table style={{ tableLayout: 'fixed', width: table.getTotalSize() }}>
-                             <TableBody>
+                            <TableBody>
                                 {table.getRowModel().rows.length ? (
                                     table.getRowModel().rows.map(row => (
-                                        <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'}>
+                                        <TableRow key={row.id} data-state={row.getIsSelected() && 'selected'} className="odd:bg-muted/20">
                                             {row.getVisibleCells().map(cell => (
-                                                <TableCell key={cell.id} style={{ width: cell.column.getSize() }} className="whitespace-pre-wrap break-words p-2 font-mono text-xs">
-                                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                                <TableCell
+                                                    key={cell.id}
+                                                    style={{ width: cell.column.getSize() }}
+                                                    className="border-r border-border/40 px-3 py-2 align-top font-mono text-xs leading-5 text-foreground last:border-r-0"
+                                                >
+                                                    <span className="break-words [overflow-wrap:anywhere]">
+                                                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                                                    </span>
                                                 </TableCell>
                                             ))}
                                         </TableRow>
                                     ))
                                 ) : (
                                     <TableRow>
-                                        <TableCell colSpan={columns.length} className="h-24 text-center">No results.</TableCell>
+                                        <TableCell colSpan={columns.length} className="p-0">
+                                            <div className="flex min-h-40 flex-col items-center justify-center gap-2 px-4 py-8 text-center">
+                                                <FileJson2 aria-hidden="true" className="size-5 text-muted-foreground" />
+                                                <p className="text-sm font-medium text-foreground">
+                                                    {data.length === 0 ? 'No profile data loaded' : 'No rows match the current filters'}
+                                                </p>
+                                                {data.length === 0 && (
+                                                    <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                                                        Upload a JSON file containing supported video profiles to populate this table.
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </TableCell>
                                     </TableRow>
                                 )}
                             </TableBody>
@@ -266,9 +316,9 @@ export default function AuditProfilePage() {
                     </div>
                 </CardContent>
 
-                <CardFooter className="flex-shrink-0 flex items-center justify-between py-2">
-                     <div className="text-sm text-muted-foreground">
-                        {table.getFilteredRowModel().rows.length} row(s) found.
+                <CardFooter className="flex-shrink-0 justify-between py-2">
+                    <div aria-live="polite" className="text-xs text-muted-foreground">
+                        {table.getFilteredRowModel().rows.length} of {data.length} profiles shown
                     </div>
                 </CardFooter>
             </Card>
