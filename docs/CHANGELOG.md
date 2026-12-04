@@ -7,6 +7,7 @@
 - Theo lựa chọn xử lý security finding, cập nhật Next.js lên bản vá 15.5.29, chạy `npm audit fix` không dùng `--force`, và khai báo `tsx` trực tiếp để scripts kiểm thử hiện có hoạt động tái lập. Audit hiện không còn advisory CRITICAL, nhưng HIGH/MODERATE còn lại được ghi nhận ở Security Assessment.
 - Owner chấp thuận người có liên kết ứng dụng được sử dụng Configurator không cần đăng nhập; public template assets vì vậy vẫn có thể truy cập trực tiếp. Đây là chấp nhận phạm vi phân phối, không phải access control.
 - Server Actions fetch template từ host cấu hình tin cậy, không lấy host/protocol từ request; tên file bị đối chiếu catalog và test path traversal/host spoofing.
+- Production template fetch dùng `VERCEL_PROJECT_PRODUCTION_URL` thay cho deployment URL được bảo vệ, giữ nguyên Deployment Protection; preview tiếp tục dùng URL deployment hiện tại.
 - Chuẩn hóa CSV cell escaping dùng chung cho Compare JSON và Audit Profile; thêm bảo vệ formula injection cho dữ liệu có prefix whitespace/control và regression coverage cho ignored rows.
 - Không đổi templates, Configurator JSON output hoặc Golden Master. Deployment status sẽ được ghi nhận sau xác minh production.
 
