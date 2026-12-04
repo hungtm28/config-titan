@@ -18,7 +18,7 @@ import Link from 'next/link';
 import { Files, Settings, ClipboardIcon, Sheet } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Ateme Titan Configurator V14',
+  title: 'Ateme Titan Configurator V13',
   description: 'Mail của Huân ngày 22/10/2026',
 };
 
