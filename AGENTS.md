@@ -6,8 +6,9 @@
 - Đọc [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/FEATURES.md](docs/FEATURES.md) và tài liệu chuyên đề liên quan trước khi sửa tính năng.
 - Repository kế thừa từ Titan Configurator; giữ nguyên chức năng hiện hữu và hợp đồng JSON thiết bị.
 - “JSON Template V13” là phiên bản template/định dạng cấu hình thiết bị, không phải phiên bản ứng dụng. Nhãn `V14` đang xuất hiện trên giao diện cũng không làm thay đổi nguyên tắc này.
-- App hiện tại là Headend Studio v0.3.0; không đồng nhất version ứng dụng với JSON Template Standard V13.
+- App hiện tại là Headend Studio v0.4.0 — Configuration Intelligence; không đồng nhất version ứng dụng với JSON Template Standard V13.
 - UI Foundation dùng Dashboard `/`, App Shell, navigation registry và design tokens dùng chung. Route nghiệp vụ cũ `/configurator`, `/compare`, `/audit`, `/ateme` phải tiếp tục hoạt động.
+- Visibility module chính thức được cấu hình trong `moduleVisibility` tại `src/lib/navigation.ts`; Sidebar desktop/mobile và Dashboard phải dùng các danh sách navigation đã lọc từ nguồn này. Module `false` là Hidden/Inactive (không phải Deleted/Coming Soon); bật lại bằng cách đổi thành `true` trong source, không dùng website/localStorage.
 
 ## Quy tắc bắt buộc
 
@@ -21,6 +22,11 @@
 - Không thêm dependency hoặc thay đổi template, xác thực, lưu trữ template nếu chưa được phê duyệt.
 - Chủ dự án là người duy nhất quản lý template và danh sách hiển thị chính thức qua source code. Chủ dự án có thể thêm, ghi đè, đổi tên hoặc xóa template; không tự rollback, khôi phục hay ghi đè thay đổi template của chủ dự án.
 - Website chỉ đọc catalog. Không tạo giao diện, API, Server Action, localStorage hay cơ chế nào để website sửa template hoặc catalog settings. Chỉ xem xét chức năng quản trị sau khi có Authentication và Authorization phù hợp.
+- Standard Profile cá nhân, nếu có, chỉ được lưu cục bộ trong IndexedDB browser; không upload snapshot/template lên cloud, không đồng bộ giữa người dùng và không sửa catalog/template. Extraction phải dùng whitelist kỹ thuật, không copy nguyên template hay DRM/credential/input/output payload.
+- Standard Profile Library là công cụ tùy chọn để lưu snapshot cá nhân, không phải nguồn quy chuẩn bắt buộc. Theo định hướng hiện tại, Advanced JSON Compare là công cụ chính để đối chiếu; Current Template/Saved Standard matching UI trong Smart Audit đang tạm hoãn.
+- Audit Profile `/audit` chỉ nhận JSON để trích xuất và xem bảng profile tổng hợp; dùng `standard-profiles/extractor.ts`, tìm/lọc/sắp xếp và CSV export trong browser. Không đối chiếu Current Template/Saved Standard trên UI; không gửi cấu hình ra dịch vụ ngoài, không sửa JSON nguồn.
+- Smart Audit matching engine và Standard Profile Library được giữ độc lập để tái sử dụng, nhưng các chế độ đối chiếu của Smart Audit đang tạm hoãn khỏi `/audit`. Khi engine được sử dụng, không ghép Job/Track/Variant/Format/Muxer chỉ theo index/resolution; giữ Ambiguous/Unmatched khi chưa đủ căn cứ.
+- Compare mặc định dùng Full JSON Structural, giữ thứ tự array và so sánh toàn root. TITAN Job-Aware là lựa chọn nâng cao; Legacy First Job Only nằm trong Advanced Options. Ignore wildcard phải tokenize path và chỉ khớp array index; không dùng substring hoặc thực thi JSONPath tùy ý.
 - Chỉnh `config/template-catalog.settings.json` trong source để thay đổi Enabled, Display Name, Display Order hoặc chính sách tự bật template mới. `public/templates/index.json` là đầu ra đồng bộ, không phải nơi chỉnh thủ công sau khi migrate.
 - Chạy `npm.cmd run templates:sync` trên Windows (`npm run templates:sync` trên Linux/macOS); `predev` và `prebuild` đồng bộ catalog tự động. Script chỉ đọc template, không sửa nội dung JSON.
 - `npm.cmd run test:regression` chỉ kiểm tra logic nghiệp vụ bằng dữ liệu tổng hợp; `npm.cmd run test:templates` xác thực template hiện hành và Golden Master đầu ra template. Đặt tiền tố `Business:` cho test nghiệp vụ mới và `Live template:` cho test phụ thuộc dữ liệu template đang có để hai lệnh giữ đúng ranh giới.

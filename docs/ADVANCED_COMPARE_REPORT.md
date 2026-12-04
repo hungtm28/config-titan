@@ -1,4 +1,31 @@
-# Phase 4A — Advanced JSON Compare Report
+# Advanced JSON Compare Report
+
+## Current revision — Audit simplification and Compare optimization
+
+- Full JSON Structural is the default for all input modes and compares the complete root while preserving array order. TITAN Job-Aware is an advanced strategy; Legacy First Job Only is under Advanced Options.
+- Job-Aware pairing no longer relies solely on Job/Template names: it uses stable identity, then verified codec and Track/Variant/Format/Muxer structure. If codec/name evidence is absent, fallback requires meaningful variant/muxer structure and a unique candidate. H264/AVC and H265/HEVC aliases are normalized; MPEG-4 remains distinct. Bitrate/GOP are not pairing gates. Non-unique candidates stay Ambiguous/Unmatched and can be manually mapped.
+- Ignore Rules are selectable Identity/Input/Output presets plus custom exact/wildcard paths. The tokenizer matches property names and numeric array tokens; `[*]` matches array indices only and root-array presets have a root-object equivalent. Rules apply after diff/matching, overlap does not double-count, ignored values remain reviewable/exportable, and coverage is not changed.
+- Compare results show totals/status counts, ignored values/rules and Job matching metadata/reasons. Row actions support Copy JSON Path, Ignore Exact Path and Ignore Across Jobs/Profiles.
+- Audit Profile remains at `/audit` as extraction-only. It reuses the Shared Profile Extraction Engine, produces a legacy-compatible summary table and CSV, and does not expose Current Template/Saved Standard matching UI. Smart Audit engines remain available for future reuse.
+- Root cause addressed: the prior fallback identity matching depended on names/normalized name tokens; when generated Job and Template names both differed, codec recognition did not select a structural candidate. The fallback now requires verified codec plus compatible technical structure and uniqueness instead of bitrate/GOP equality.
+- Configurator generation, template JSON, IP Mapping, Golden Master, dependencies and App Version are outside this revision's change scope.
+
+### Validation của revision hiện hành
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `npm.cmd run templates:sync` | PASS; lần đồng bộ cuối không phát hiện file mới/thay đổi/xóa hoặc JSON invalid. |
+| `npm.cmd run typecheck` / `npm.cmd run lint` | PASS; lint chỉ in cảnh báo deprecation có sẵn của `next lint`. |
+| `npm.cmd run test:regression` | PASS, 61/61; gồm wildcard token matching, overlap, root object/array, reordered Jobs, MPEG-4 không đồng nhất AVC, fallback structure và manual mapping. |
+| `npm.cmd run test:templates` | PASS, 5/5; Golden Master/live output checks PASS, baseline không được cập nhật. |
+| `npm.cmd run build` | PASS; production build hoàn tất. |
+| Browser synthetic | PASS: strategy mặc định là Full JSON Structural; 7 giá trị ban đầu gồm 2 Matched/5 Modified. Ignore Across Jobs/Profiles tạo wildcard output URL, giảm một giá trị khỏi active diff và giữ row trong Show ignored values; CSV/JSON export actions hoạt động. |
+| Browser manual mapping | PASS: với hai Job synthetic có identity trùng, trạng thái ban đầu 0 paired/4 ambiguous/0% coverage. Mapping Source Job 1 ↔ Reference Job 1 ghép cặp thủ công; Job còn lại được ghép duy nhất tự động, đạt 2/2 paired và 100% coverage. Cặp thủ công hiển thị rõ trong overview; các cặp được kiểm tra 18 giá trị, không có khác biệt. |
+| Browser responsive/navigation | PASS: viewport 390px không tạo document overflow; Sidebar điều hướng Audit → Compare bình thường. |
+
+Job Matching regression dùng fixture synthetic với Job/Template name đổi, H264/AVC và H265/HEVC aliases, Job reorder, bitrate/GOP thay đổi, nhiều candidate cùng codec, ambiguous/manual mapping và trường hợp không có codec/cấu trúc kỹ thuật đủ căn cứ. Không dùng file cấu hình thực tế của người dùng.
+
+The Phase 4A/4A.1 implementation and validation history below is retained as historical context; its old default strategy/ignore behavior is superseded by this section.
 
 ## Phase 4A.2 — Template Catalog Management
 

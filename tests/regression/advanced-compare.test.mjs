@@ -5,6 +5,7 @@ import test from 'node:test';
 
 const require = createRequire(import.meta.url);
 const { compareJson, selectLegacyArrayRoot } = require('../../src/lib/comparison/diff-engine.ts');
+const { applyIgnoreRules } = require('../../src/lib/comparison/diff-engine.ts');
 const { compareTitanJobs, extractTitanJobs } = require('../../src/lib/comparison/job-matching.ts');
 const {
   MAX_JSON_FILE_BYTES,
@@ -12,6 +13,9 @@ const {
   JsonInputError,
   parseJsonDocument,
   validateExactIgnorePath,
+  validateIgnorePath,
+  jsonPathPatternMatches,
+  wildcardArrayIndexes,
 } = require('../../src/lib/comparison/json-utils.ts');
 const {
   createCsvDifferenceReport,
@@ -107,6 +111,64 @@ test('Business: ignore rules match exact paths and count ignored leaf values', (
   assert.deepEqual(subtree.rows.map((row) => row.path), ['$.active']);
 });
 
+test('Business: path-token wildcard rules match nested arrays without matching unrelated Url fields', () => {
+  const pattern = '$[*].Outputs[*][*].Outputs[*].Url';
+  assert.equal(
+    jsonPathPatternMatches(pattern, '$[0].Outputs[0][0].Outputs[0].Url'),
+    true,
+  );
+  assert.equal(
+    jsonPathPatternMatches(pattern, '$[1].Outputs[0][5].Outputs[0].Url'),
+    true,
+  );
+  assert.equal(jsonPathPatternMatches(pattern, '$.Outputs[0][5].Outputs[0].Url'), true);
+  assert.equal(jsonPathPatternMatches(pattern, '$[0].Device.Input.Url'), false);
+  assert.equal(
+    wildcardArrayIndexes('$[0].Outputs[0][1].Outputs[0].Url'),
+    '$[*].Outputs[*][*].Outputs[*].Url',
+  );
+  assert.equal(validateIgnorePath(pattern, true), pattern);
+  assert.throws(() => validateExactIgnorePath(pattern), /Wildcard/);
+});
+
+test('Business: overlapping wildcard rules count ignored paths once and retain ignored values for review', () => {
+  const source = {
+    Jobs: [{
+      Outputs: [[{ Outputs: [{ Url: 'output-a', Interface: 'if-a' }] }]],
+      Other: { Url: 'keep-a' },
+    }],
+  };
+  const reference = {
+    Jobs: [{
+      Outputs: [[{ Outputs: [{ Url: 'output-b', Interface: 'if-b' }] }]],
+      Other: { Url: 'keep-b' },
+    }],
+  };
+  const raw = compareJson(source, reference);
+  const ignored = applyIgnoreRules(raw, [
+    '$.Jobs[*].Outputs[*][*].Outputs[*]',
+    '$.Jobs[*].Outputs[*][*].Outputs[*].Url',
+  ]);
+  assert.equal(ignored.ignoredRows.length, 2);
+  assert.equal(ignored.ignoredValueCount, 2);
+  assert.equal(ignored.rows.some((row) => row.path === '$.Jobs[0].Other.Url'), true);
+  assert.equal(ignored.ignoredRows.every((row) => row.ignoredByRule.length > 0), true);
+});
+
+test('Business: wildcard Job rules follow source and reference paths after Job reordering without changing coverage', () => {
+  const source = [
+    makeJob('Encode H264', 'Profile H264', 'source-a'),
+    makeJob('Encode H265', 'Profile H265', 'source-b'),
+  ];
+  const reference = [source[1], source[0]];
+  const result = compareTitanJobs(source, reference, ['$[*].Name']);
+  assert.equal(result.jobOverview.pairedJobs, 2);
+  assert.equal(result.jobOverview.comparisonCoverage, 100);
+  assert.equal(result.ignoredValueCount, 2);
+  assert.equal(result.ignoredRows.length, 2);
+  assert.equal(result.rows.some((row) => row.logicalPath === '$.Name'), false);
+});
+
 test('Business: rejects invalid and oversized JSON and enforces nesting limits', () => {
   assert.throws(() => parseJsonDocument('{'), (error) =>
     error instanceof JsonInputError && error.code === 'invalid-json');
@@ -152,6 +214,29 @@ test('Business: exports structured CSV and JSON reports', () => {
   assert.ok(Number.isFinite(Date.parse(report.metadata.generatedAt)));
 });
 
+test('Business: CSV export neutralizes formula-leading text with whitespace and control prefixes', () => {
+  const csv = createCsvDifferenceReport([], undefined, [], [{
+    id: 'formula-row',
+    path: '$.Name',
+    sourcePath: '$.Name',
+    referencePath: '$.Name',
+    parameterName: '\t@SUM(1,1)',
+    sourceJob: '\u0000=2+2',
+    sourcePresent: true,
+    sourceValue: 'safe',
+    referencePresent: true,
+    referenceValue: 'changed',
+    differenceType: 'Modified',
+    valueType: 'string',
+    jobIdentifier: ' =1+1',
+    ignoredByRule: ['$.Name'],
+  }]);
+
+  assert.ok(csv.includes(`"'\t@SUM(1,1)"`));
+  assert.ok(csv.includes(`"'\u0000=2+2"`));
+  assert.ok(csv.includes(`"' =1+1"`));
+});
+
 test('Business: File vs Template retains legacy first-root-array-item comparison semantics', () => {
   const source = selectLegacyArrayRoot([{ value: 1 }, { value: 2 }]);
   const reference = selectLegacyArrayRoot([{ value: 1 }, { value: 3 }]);
@@ -166,6 +251,39 @@ function makeJob(name, templateName, value, codec = '') {
     Name: name,
     Device: { Template: { Name: templateName } },
     Configuration: { value, codec },
+  };
+}
+
+function makeProfileJob(name, templateName, codec, options = {}) {
+  const trackCount = options.trackCount ?? 1;
+  const videoTracks = Array.from({ length: trackCount }, (_, index) => ({
+    Variants: [{
+      Encoding: {
+        Codec: codec,
+        Bitrate: options.bitrate ?? 1000 + index,
+        GopParameters: { GopSize: options.gop ?? 10 },
+      },
+    }],
+  }));
+  return {
+    Name: name,
+    Device: {
+      Template: {
+        Name: templateName,
+        Tracks: { VideoTracks: videoTracks, AudioTracks: [] },
+        FormatConfigurations: [{
+          Type: 'Multi TS',
+          TSMuxer: {
+            Profiles: [{
+              TracksMapping: {
+                VideoTrackList: [{ TrackIdx: 0, VariantIdx: 0 }],
+                AudioTrackList: [],
+              },
+            }],
+          },
+        }],
+      },
+    },
   };
 }
 
@@ -309,6 +427,93 @@ test('Business: marks duplicate identity candidates ambiguous until manually map
     [],
     [{ sourceIndex: 0, referenceIndex: 0 }, { sourceIndex: 0, referenceIndex: 0 }],
   ), /one manual mapping/);
+});
+
+test('Business: matches renamed Jobs by verified codec and structure despite bitrate and GOP changes', () => {
+  const source = makeProfileJob('Generated Job A', 'Generated Template A', 'HEVC', {
+    bitrate: 1200,
+    gop: 12,
+  });
+  const reference = makeProfileJob('Reference Job B', 'Reference Template B', 'H.265', {
+    bitrate: 900,
+    gop: 15,
+  });
+  const result = compareTitanJobs(source, reference);
+  assert.equal(result.jobOverview.pairedJobs, 1);
+  assert.equal(result.jobOverview.entries[0].matchMethod, 'Verified Codec + Structure');
+  assert.equal(result.jobOverview.entries[0].sourceCodec, 'HEVC/H265');
+  assert.equal(result.jobOverview.entries[0].referenceCodec, 'HEVC/H265');
+  assert.equal(result.jobOverview.entries[0].sourceProfileCount, 1);
+  assert.equal(result.summary.Modified > 0, true);
+});
+
+test('Business: matches reordered HEVC and MPEG-4 Jobs without equating MPEG-4 to AVC', () => {
+  const source = [
+    makeProfileJob('Generated HEVC', 'Generated HEVC Template', 'HEVC'),
+    makeProfileJob('Generated MPEG4', 'Generated MPEG4 Template', 'MPEG-4'),
+  ];
+  const reference = [
+    makeProfileJob('Reference MPEG4', 'Reference MPEG4 Template', 'MPEG-4'),
+    makeProfileJob('Reference H265', 'Reference H265 Template', 'H.265'),
+  ];
+  const result = compareTitanJobs(source, reference);
+  assert.equal(result.jobOverview.pairedJobs, 2);
+  assert.deepEqual(
+    result.jobOverview.entries.map(({ sourceIndex, referenceIndex }) => [sourceIndex, referenceIndex]),
+    [[0, 1], [1, 0]],
+  );
+  assert.equal(result.jobOverview.entries[0].matchMethod, 'Verified Codec + Structure');
+  assert.equal(result.jobOverview.entries[1].sourceCodec, 'MPEG-4');
+
+  const unrelated = compareTitanJobs(
+    makeProfileJob('Generated MPEG4', 'Generated Template', 'MPEG-4'),
+    makeProfileJob('Reference AVC', 'Reference Template', 'AVC'),
+  );
+  assert.equal(unrelated.jobOverview.pairedJobs, 0);
+  assert.equal(unrelated.jobOverview.unmatchedSourceJobs, 1);
+  assert.equal(unrelated.jobOverview.unmatchedReferenceJobs, 1);
+});
+
+test('Business: multiple same-codec Jobs use unique structure candidates or remain ambiguous', () => {
+  const source = [
+    makeProfileJob('Generated A', 'Template A', 'AVC', { trackCount: 1 }),
+    makeProfileJob('Generated B', 'Template B', 'H264', { trackCount: 2 }),
+  ];
+  const reference = [
+    makeProfileJob('Reference B', 'Reference Template B', 'H.264', { trackCount: 2 }),
+    makeProfileJob('Reference A', 'Reference Template A', 'AVC', { trackCount: 1 }),
+  ];
+  const matched = compareTitanJobs(source, reference);
+  assert.equal(matched.jobOverview.pairedJobs, 2);
+  assert.deepEqual(
+    matched.jobOverview.entries.map(({ sourceIndex, referenceIndex }) => [sourceIndex, referenceIndex]),
+    [[0, 1], [1, 0]],
+  );
+
+  const ambiguous = compareTitanJobs(
+    [
+      makeProfileJob('Generated A', 'Template A', 'HEVC'),
+      makeProfileJob('Generated B', 'Template B', 'HEVC'),
+    ],
+    [
+      makeProfileJob('Reference A', 'Reference Template A', 'H.265'),
+      makeProfileJob('Reference B', 'Reference Template B', 'HEVC'),
+    ],
+  );
+  assert.equal(ambiguous.jobOverview.pairedJobs, 0);
+  assert.equal(ambiguous.jobOverview.ambiguousJobs, 4);
+  assert.ok(ambiguous.jobOverview.entries.every((entry) => entry.matchReason));
+});
+
+test('Business: Jobs without codec or meaningful technical structure remain ambiguous', () => {
+  const result = compareTitanJobs(
+    { Name: 'Generated Job' },
+    { Name: 'Reference Job' },
+  );
+  assert.equal(result.jobOverview.pairedJobs, 0);
+  assert.equal(result.jobOverview.ambiguousJobs, 2);
+  assert.equal(result.jobOverview.comparisonCoverage, 0);
+  assert.ok(result.jobOverview.entries.every((entry) => entry.matchReason));
 });
 
 test('Business: full structural comparison preserves every root-array element and its order', () => {

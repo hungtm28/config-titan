@@ -10,7 +10,14 @@ export type DifferenceType =
 
 export type ComparisonMode = 'file-template' | 'file-file' | 'template-template';
 export type ComparisonStrategy = 'titan-job-aware' | 'full-json' | 'legacy-first-job';
-export type JobMatchMethod = 'Job Name' | 'Template Name' | 'Manual' | 'Ambiguous' | 'Unmatched';
+export type JobMatchMethod =
+  | 'Job Name'
+  | 'Template Name'
+  | 'Verified Codec + Structure'
+  | 'Track/Muxer Structure'
+  | 'Manual'
+  | 'Ambiguous'
+  | 'Unmatched';
 export type JobComparisonStatus = 'paired' | 'ambiguous' | 'unmatched-source' | 'unmatched-reference';
 
 export type ManualJobMapping = {
@@ -21,6 +28,7 @@ export type ManualJobMapping = {
 export type ComparisonRow = {
   id: string;
   path: string;
+  logicalPath?: string;
   sourcePath: string;
   referencePath: string;
   parameterName: string;
@@ -35,6 +43,7 @@ export type ComparisonRow = {
   sourceJob?: string;
   referenceJob?: string;
   codec?: string;
+  ignoredByRule?: string[];
 };
 
 export type ComparisonSummary = Record<DifferenceType, number> & {
@@ -43,6 +52,7 @@ export type ComparisonSummary = Record<DifferenceType, number> & {
 
 export type ComparisonResult = {
   rows: ComparisonRow[];
+  ignoredRows?: ComparisonRow[];
   summary: ComparisonSummary;
   ignoredValueCount: number;
   jobOverview?: JobComparisonOverview;
@@ -55,6 +65,11 @@ export type JobComparisonEntry = {
   referenceIndex?: number;
   sourceName?: string;
   referenceName?: string;
+  sourceCodec?: string;
+  referenceCodec?: string;
+  sourceProfileCount?: number;
+  referenceProfileCount?: number;
+  matchReason?: string;
   codec: string;
   matchMethod: JobMatchMethod;
   summary: ComparisonSummary;

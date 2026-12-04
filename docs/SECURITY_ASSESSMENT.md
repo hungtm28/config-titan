@@ -7,6 +7,13 @@
 
 Phương án đăng nhập/phân quyền: [AUTH_ARCHITECTURE.md](AUTH_ARCHITECTURE.md). Các gate triển khai và test: [SECURITY_IMPLEMENTATION_PLAN.md](SECURITY_IMPLEMENTATION_PLAN.md).
 
+## Addendum — Release v0.4.0
+
+- Dependency remediation: Next.js được cập nhật lên `15.5.29`; `npm audit fix` chạy không dùng `--force`, và `tsx` được khai báo trực tiếp cho test scripts. Audit production sau remediation ghi nhận **0 CRITICAL, 11 HIGH, 63 MODERATE**; full dependency graph ghi nhận **0 CRITICAL, 15 HIGH, 63 MODERATE**. HIGH/MODERATE còn lại có các gói không có fix an toàn trong version range hiện hành; khả năng code path bị khai thác chưa được xác minh. Không tự chuyển các package qua major để ép sạch audit.
+- Template distribution decision: chủ dự án cho phép người có liên kết ứng dụng sử dụng Configurator không cần đăng nhập. Template assets dưới `public/templates/` vẫn được truy cập trực tiếp; đây là chính sách phân phối được owner chấp thuận cho release này, không phải kỹ thuật bảo vệ. Domain/Vercel project protection và deployment IAM chưa được kiểm chứng.
+- Server Actions không còn lấy destination host/protocol từ request headers để fetch template; template name được kiểm tra với shared catalog trước khi fetch tới host cấu hình tin cậy (`VERCEL_URL`, local fallback). Regression test kiểm tra host giả mạo và path traversal.
+- Các findings về advisory còn lại, thiếu Authentication/Authorization, public static assets và các giới hạn upload/cache nêu bên dưới vẫn là security limitations; không tuyên bố ứng dụng đã được security-hardened.
+
 ## 1. Kết luận điều hành
 
 Chưa đủ cơ sở để công bố ứng dụng cùng bộ template hiện tại lên một deployment Internet không có lớp bảo vệ. Trong ứng dụng chưa thấy đăng nhập/phân quyền; template nằm dưới `public/`; hai nhóm Server Actions dựng URL từ request headers và nhận tên template do caller cung cấp. Các endpoint có thể được truy cập qua Internet hay bị giới hạn bởi Vercel, proxy hoặc IAM bên ngoài **chưa được kiểm tra**. Vì vậy, báo cáo phân biệt rõ hành vi đã xác minh trong source với mức độ phơi lộ thực tế còn phụ thuộc môi trường.

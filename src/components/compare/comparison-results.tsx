@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  MoreHorizontal,
   FileJson2,
   FileSpreadsheet,
   Search,
@@ -37,6 +38,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { useToast } from '@/hooks/use-toast';
 import { createCsvDifferenceReport, createJsonDifferenceReport } from '@/lib/comparison/export';
 import { formatJsonValue, getPathDepth } from '@/lib/comparison/json-utils';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import type {
   ComparisonMode,
   ComparisonResult,
@@ -54,7 +61,8 @@ type ComparisonResultsProps = {
   sourceLabel: string;
   referenceLabel: string;
   ignoredPaths: string[];
-  onIgnorePath: (path: string) => void;
+  onIgnoreExactPath: (path: string) => void;
+  onIgnoreWildcardPath: (path: string) => void;
 };
 
 const DIFFERENCE_TYPES: DifferenceType[] = [
@@ -140,10 +148,10 @@ function downloadReport(contents: string, fileName: string, type: string) {
 
 function getJobEntryLabel(entry: NonNullable<ComparisonResult['jobOverview']>['entries'][number]): string {
   const sourceLabel = entry.sourceName
-    ? `Source ${entry.sourceIndex === undefined ? '?' : entry.sourceIndex + 1}: ${entry.sourceName}`
+    ? `Actual Job ${entry.sourceIndex === undefined ? '?' : entry.sourceIndex + 1}: ${entry.sourceName}`
     : '';
   const referenceLabel = entry.referenceName
-    ? `Reference ${entry.referenceIndex === undefined ? '?' : entry.referenceIndex + 1}: ${entry.referenceName}`
+    ? `Reference Job ${entry.referenceIndex === undefined ? '?' : entry.referenceIndex + 1}: ${entry.referenceName}`
     : '';
   return sourceLabel && referenceLabel
     ? `${sourceLabel} ↔ ${referenceLabel}`
@@ -157,7 +165,8 @@ export function ComparisonResults({
   sourceLabel,
   referenceLabel,
   ignoredPaths,
-  onIgnorePath,
+  onIgnoreExactPath,
+  onIgnoreWildcardPath,
 }: ComparisonResultsProps) {
   const { toast } = useToast();
   const [query, setQuery] = React.useState('');
@@ -165,15 +174,20 @@ export function ComparisonResults({
   const [differencesOnly, setDifferencesOnly] = React.useState(true);
   const [view, setView] = React.useState<'table' | 'path'>('table');
   const [jobFilter, setJobFilter] = React.useState('all');
+  const [showIgnoredRows, setShowIgnoredRows] = React.useState(false);
   const [jobPage, setJobPage] = React.useState(0);
   const [sorting, setSorting] = React.useState<SortingState>([]);
   const [pagination, setPagination] = React.useState<PaginationState>({ pageIndex: 0, pageSize: 100 });
   const columnResizeMode: ColumnResizeMode = 'onChange';
   const deferredQuery = React.useDeferredValue(query);
+  const rowsForView = React.useMemo(
+    () => showIgnoredRows ? [...result.rows, ...(result.ignoredRows ?? [])] : result.rows,
+    [result.ignoredRows, result.rows, showIgnoredRows],
+  );
 
   const filteredRows = React.useMemo(() => {
     const search = deferredQuery.trim().toLocaleLowerCase();
-    return result.rows.filter((row) => {
+    return rowsForView.filter((row) => {
       if (jobFilter.startsWith('job:') && row.jobId !== jobFilter.slice(4)) return false;
       if (jobFilter === 'codec:h264' && !row.codec?.includes('H264')) return false;
       if (jobFilter === 'codec:h265' && !row.codec?.includes('H265')) return false;
@@ -196,7 +210,7 @@ export function ComparisonResults({
         row.valueType,
       ].some((value) => value.toLocaleLowerCase().includes(search));
     });
-  }, [deferredQuery, differenceFilter, differencesOnly, jobFilter, result.rows]);
+  }, [deferredQuery, differenceFilter, differencesOnly, jobFilter, rowsForView]);
 
   const columns = React.useMemo<ColumnDef<ComparisonRow>[]>(() => [
     ...(strategy === 'titan-job-aware' ? [{
@@ -259,17 +273,34 @@ export function ComparisonResults({
               </div>
             )}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-1.5 text-[10px] text-muted-foreground"
-            disabled={ignoredPaths.includes(row.original.path)}
-            onClick={() => onIgnorePath(row.original.path)}
-            title="Ignore this exact JSON Path"
-          >
-            Ignore
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-7 shrink-0"
+                aria-label={`Actions for ${row.original.path}`}
+                title="Comparison row actions"
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void copyToClipboard(row.original.path, 'JSON Path', toast)}>
+                Copy JSON Path
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={ignoredPaths.includes(row.original.path)}
+                onSelect={() => onIgnoreExactPath(row.original.path)}
+              >
+                Ignore This Exact Path
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onIgnoreWildcardPath(row.original.sourcePath)}>
+                Ignore Across All Jobs and Profiles
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       ),
     },
@@ -318,12 +349,17 @@ export function ComparisonResults({
       size: 150,
       minSize: 130,
       cell: ({ row }) => (
-        <Badge
-          variant="outline"
-          className={`whitespace-nowrap ${STATUS_STYLES[row.original.differenceType]}`}
-        >
-          {row.original.differenceType}
-        </Badge>
+        <div className="flex flex-wrap gap-1">
+          <Badge
+            variant="outline"
+            className={`whitespace-nowrap ${STATUS_STYLES[row.original.differenceType]}`}
+          >
+            {row.original.differenceType}
+          </Badge>
+          {row.original.ignoredByRule && (
+            <Badge variant="outline" className="whitespace-nowrap">Ignored</Badge>
+          )}
+        </div>
       ),
     },
     {
@@ -335,7 +371,7 @@ export function ComparisonResults({
         <span className="break-words font-mono text-[11px] text-muted-foreground">{getValue<string>()}</span>
       ),
     },
-  ], [ignoredPaths, onIgnorePath, strategy, toast]);
+  ], [ignoredPaths, onIgnoreExactPath, onIgnoreWildcardPath, strategy, toast]);
 
   const table = useReactTable({
     data: filteredRows,
@@ -348,6 +384,7 @@ export function ComparisonResults({
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
   });
+  const ignoredRows = result.ignoredRows ?? [];
   const exportRows = result.rows;
   const pageRows = table.getRowModel().rows.map((row) => row.original);
   const filteredRowCount = table.getPrePaginationRowModel().rows.length;
@@ -374,7 +411,7 @@ export function ComparisonResults({
   const exportCsv = () => {
     try {
       downloadReport(
-        createCsvDifferenceReport(exportRows, result.jobOverview),
+        createCsvDifferenceReport(exportRows, result.jobOverview, ignoredPaths, ignoredRows),
         'comparison-differences.csv',
         'text/csv;charset=utf-8',
       );
@@ -389,7 +426,7 @@ export function ComparisonResults({
 
   const exportJson = () => {
     try {
-      const report = createJsonDifferenceReport(exportRows, metadata);
+      const report = createJsonDifferenceReport(result.rows, metadata, ignoredRows, result.ignoredValueCount);
       downloadReport(
         `${JSON.stringify(report, null, 2)}\n`,
         'comparison-differences.json',
@@ -411,6 +448,7 @@ export function ComparisonResults({
       value: result.summary[type],
       type,
     })),
+    { label: 'Ignored values', value: result.ignoredValueCount },
   ];
   const jobFilterOptions = result.jobOverview
     ? [
@@ -439,7 +477,9 @@ export function ComparisonResults({
     jobPage * jobPageSize,
     (jobPage + 1) * jobPageSize,
   );
-  const hasExportContent = exportRows.length > 0 || Boolean(result.jobOverview?.entries.length);
+  const hasExportContent = exportRows.length > 0 ||
+    ignoredRows.length > 0 ||
+    Boolean(result.jobOverview?.entries.length);
 
   React.useEffect(() => {
     setJobPage(0);
@@ -479,7 +519,11 @@ export function ComparisonResults({
                         {getJobEntryLabel(entry)}
                       </div>
                       <div className="mt-1 text-[10px] text-muted-foreground">
-                        {entry.codec} · {entry.matchMethod} · {entry.status}
+                            Actual: {entry.sourceCodec ?? '—'} · Reference: {entry.referenceCodec ?? '—'}
+                          </div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">
+                            Profiles: {entry.sourceProfileCount ?? '—'} actual / {entry.referenceProfileCount ?? '—'} reference
+                            {' · '}{entry.matchMethod} · {entry.status}
                       </div>
                     </div>
                     <Badge variant={entry.status === 'paired' ? 'secondary' : 'outline'}>
@@ -501,8 +545,11 @@ export function ComparisonResults({
                     </div>
                   ) : (
                     <p className="mt-2 text-[10px] text-amber-700 dark:text-amber-300">
-                      This Job is not included in the paired comparison. Create a manual mapping or inspect the unmatched Job.
+                      {entry.matchReason ?? 'This Job is not included in the paired comparison.'}
                     </p>
+                  )}
+                  {entry.status === 'paired' && entry.matchReason && (
+                    <p className="mt-2 text-[10px] text-muted-foreground">{entry.matchReason}</p>
                   )}
                 </article>
               ))}
@@ -602,6 +649,16 @@ export function ComparisonResults({
             />
             Differences only
           </label>
+          {ignoredRows.length > 0 && (
+            <label className="flex h-9 items-center gap-2 rounded-md border border-input px-2.5 text-xs text-foreground">
+              <Checkbox
+                checked={showIgnoredRows}
+                onCheckedChange={(checked) => setShowIgnoredRows(checked === true)}
+                aria-label="Show ignored values"
+              />
+              Show ignored values
+            </label>
+          )}
           <div className="flex items-center gap-1 rounded-md border border-input p-0.5" aria-label="Result view">
             <Button
               type="button"
@@ -625,7 +682,7 @@ export function ComparisonResults({
         </div>
         <div className="flex items-center gap-2">
           <span className="hidden text-xs text-muted-foreground sm:inline">
-            {result.ignoredValueCount} value(s) ignored
+            {result.ignoredValueCount} value(s) ignored · {ignoredPaths.length} rule(s) applied
           </span>
           <Button type="button" variant="outline" size="sm" onClick={exportCsv} disabled={!hasExportContent}>
             <FileSpreadsheet className="size-4" />
@@ -774,17 +831,37 @@ export function ComparisonResults({
                     <Badge variant="outline" className={`text-[10px] ${STATUS_STYLES[row.differenceType]}`}>
                       {row.differenceType}
                     </Badge>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 px-1.5 text-[10px] text-muted-foreground"
-                      disabled={ignoredPaths.includes(row.path)}
-                      onClick={() => onIgnorePath(row.path)}
-                      title="Ignore this exact JSON Path"
-                    >
-                      Ignore
-                    </Button>
+                    {row.ignoredByRule && (
+                      <Badge variant="outline" className="text-[10px]">Ignored</Badge>
+                    )}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-6"
+                          aria-label={`Actions for ${row.path}`}
+                          title="Comparison row actions"
+                        >
+                          <MoreHorizontal className="size-3.5" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => void copyToClipboard(row.path, 'JSON Path', toast)}>
+                          Copy JSON Path
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={ignoredPaths.includes(row.path)}
+                          onSelect={() => onIgnoreExactPath(row.path)}
+                        >
+                          Ignore This Exact Path
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => onIgnoreWildcardPath(row.sourcePath)}>
+                          Ignore Across All Jobs and Profiles
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                 </div>
                 <div className="min-w-0">

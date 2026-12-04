@@ -1,5 +1,6 @@
 import { formatJsonValue } from './json-utils';
 import { summarizeComparisonRows } from './diff-engine';
+import { escapeCsvCell } from '../csv';
 import type {
   ComparisonReportMetadata,
   ComparisonRow,
@@ -10,6 +11,8 @@ import type {
 export function createCsvDifferenceReport(
   rows: ComparisonRow[],
   jobOverview?: JobComparisonOverview,
+  ignoredPaths: string[] = [],
+  ignoredRows: ComparisonRow[] = [],
 ): string {
   const headers = [
     'Job Identifier',
@@ -26,9 +29,13 @@ export function createCsvDifferenceReport(
     'Difference Type',
     'Value Type',
     'Comparison Coverage',
+    'Ignore State',
+    'Applied Ignore Rules',
+    'Match Reason',
   ];
   const coverage = jobOverview ? `${jobOverview.comparisonCoverage}%` : '';
-  const records = rows.map((row) => [
+  const rules = [...new Set(ignoredPaths)].join(' | ');
+  const toRecord = (row: ComparisonRow, ignoreState: string) => [
     row.jobIdentifier ?? '',
     row.jobId ?? '',
     row.sourceJob ?? '',
@@ -43,7 +50,12 @@ export function createCsvDifferenceReport(
     row.differenceType,
     row.valueType,
     coverage,
-  ]);
+    ignoreState,
+    rules,
+    jobOverview?.entries.find((entry) => entry.id === row.jobId)?.matchReason ?? '',
+  ];
+  const records = rows.map((row) => toRecord(row, 'Compared'));
+  records.push(...ignoredRows.map((row) => toRecord(row, `Ignored: ${(row.ignoredByRule ?? []).join(' | ')}`)));
   if (jobOverview) {
     for (const entry of jobOverview.entries) {
       if (entry.status === 'paired') continue;
@@ -64,27 +76,31 @@ export function createCsvDifferenceReport(
         `Unprocessed: ${entry.status}`,
         '',
         coverage,
+        rules,
+        entry.matchReason ?? '',
       ]);
     }
   }
-  return [headers, ...records].map((record) => record.map(escapeCsv).join(',')).join('\r\n');
+  return [headers, ...records].map((record) => record.map(escapeCsvCell).join(',')).join('\r\n');
 }
 
 export function createJsonDifferenceReport(
   rows: ComparisonRow[],
   metadata: ComparisonReportMetadata,
+  ignoredRows: ComparisonRow[] = [],
+  ignoredValueCount = 0,
 ): {
   metadata: ComparisonReportMetadata & { generatedAt: string };
   summary: ComparisonSummary;
+  ignoredValueCount: number;
   rows: ComparisonRow[];
+  ignoredRows: ComparisonRow[];
 } {
   return {
     metadata: { ...metadata, generatedAt: new Date().toISOString() },
     summary: summarizeComparisonRows(rows),
+    ignoredValueCount,
     rows,
+    ignoredRows,
   };
-}
-
-function escapeCsv(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
 }

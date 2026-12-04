@@ -1,6 +1,10 @@
 import { PageHeader } from '@/components/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { APP_VERSION, JSON_TEMPLATE_VERSION } from '@/lib/project-metadata';
+import {
+  APP_RELEASE_NAME,
+  APP_VERSION,
+  JSON_TEMPLATE_VERSION,
+} from '@/lib/project-metadata';
 
 export default function AboutPage() {
   return (
@@ -10,7 +14,7 @@ export default function AboutPage() {
         title="About Headend Studio"
         description="Application versioning is independent from device configuration template standards."
       />
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-3">
         <Card className="border-border/80">
           <CardHeader className="p-5 pb-2">
             <CardTitle className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
@@ -18,6 +22,16 @@ export default function AboutPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="px-5 pb-5 text-2xl font-semibold">v{APP_VERSION}</CardContent>
+        </Card>
+        <Card className="border-border/80">
+          <CardHeader className="p-5 pb-2">
+            <CardTitle className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+              Release Name
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="px-5 pb-5 text-2xl font-semibold">
+            {APP_RELEASE_NAME}
+          </CardContent>
         </Card>
         <Card className="border-border/80">
           <CardHeader className="p-5 pb-2">

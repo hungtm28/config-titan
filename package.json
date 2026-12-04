@@ -1,6 +1,6 @@
 {
   "name": "nextn",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "scripts": {
     "predev": "npm run templates:sync",
@@ -12,7 +12,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:regression": "node --import tsx --test --test-name-pattern=\"^Business:\" tests/regression",
-    "test:templates": "node --import tsx --test --test-name-pattern=\"^Live template:\" tests/regression/advanced-compare.test.mjs tests/regression/generation-golden.test.mjs",
+    "test:templates": "node --import tsx --test --test-name-pattern=\"^Live template:\" tests/regression/advanced-compare.test.mjs tests/regression/generation-golden.test.mjs tests/regression/standard-profile-library.test.mjs tests/regression/smart-audit.test.mjs",
     "typecheck": "tsc --noEmit",
     "templates:sync": "node scripts/sync-templates.mjs"
   },
@@ -51,7 +51,7 @@
     "firebase": "^11.9.1",
     "genkit": "^1.20.0",
     "lucide-react": "^0.475.0",
-    "next": "15.5.9",
+    "next": "15.5.29",
     "patch-package": "^8.0.0",
     "react": "^19.2.1",
     "react-day-picker": "^9.11.3",
@@ -71,6 +71,7 @@
     "genkit-cli": "^1.20.0",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

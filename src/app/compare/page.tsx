@@ -14,7 +14,9 @@ import { ComparisonResults } from '@/components/compare/comparison-results';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   Select,
   SelectContent,
@@ -24,6 +26,7 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import {
+  applyIgnoreRules,
   compareJson,
   selectLegacyArrayRoot,
 } from '@/lib/comparison/diff-engine';
@@ -32,7 +35,8 @@ import {
   JsonInputError,
   MAX_JSON_FILE_BYTES,
   parseJsonDocument,
-  validateExactIgnorePath,
+  validateIgnorePath,
+  wildcardArrayIndexes,
 } from '@/lib/comparison/json-utils';
 import type {
   ComparisonMode,
@@ -64,6 +68,14 @@ type CompletedComparison = {
 
 const EMPTY_FILE: SideSelection = { kind: 'file' };
 const EMPTY_TEMPLATE: SideSelection = { kind: 'template' };
+
+const IGNORE_PRESETS = [
+  { label: 'Template Name', group: 'Identity', path: '$[*].Device.Template.Name' },
+  { label: 'Job Name', group: 'Identity', path: '$[*].Name' },
+  { label: 'Input URL', group: 'Input', path: '$[*].Input[*].IPInputList[*].Url' },
+  { label: 'Output Interface', group: 'Output', path: '$[*].Outputs[*][*].Outputs[*].Interface' },
+  { label: 'Output URL', group: 'Output', path: '$[*].Outputs[*][*].Outputs[*].Url' },
+] as const;
 
 function getDefaultSelections(mode: ComparisonMode): [SideSelection, SideSelection] {
   if (mode === 'file-file') return [{ ...EMPTY_FILE }, { ...EMPTY_FILE }];
@@ -179,7 +191,7 @@ function InputSelection({
 
 export default function ComparePage() {
   const [mode, setMode] = React.useState<ComparisonMode>('file-template');
-  const [strategy, setStrategy] = React.useState<ComparisonStrategy>('titan-job-aware');
+  const [strategy, setStrategy] = React.useState<ComparisonStrategy>('full-json');
   const [source, setSource] = React.useState<SideSelection>({ kind: 'file' });
   const [reference, setReference] = React.useState<SideSelection>({ kind: 'template' });
   const [templates, setTemplates] = React.useState<TemplateCatalogEntry[]>([]);
@@ -187,8 +199,10 @@ export default function ComparePage() {
   const [isComparing, setIsComparing] = React.useState(false);
   const [comparison, setComparison] = React.useState<CompletedComparison | null>(null);
   const [ignoreInput, setIgnoreInput] = React.useState('');
+  const [ignoreInputMode, setIgnoreInputMode] = React.useState<'exact' | 'wildcard'>('exact');
   const [ignoredPaths, setIgnoredPaths] = React.useState<string[]>([]);
   const [ignoreRulesEnabled, setIgnoreRulesEnabled] = React.useState(true);
+  const [ignoreRulesOpen, setIgnoreRulesOpen] = React.useState(false);
   const [manualMappings, setManualMappings] = React.useState<ManualJobMapping[]>([]);
   const [manualSourceIndex, setManualSourceIndex] = React.useState('');
   const [manualReferenceIndex, setManualReferenceIndex] = React.useState('');
@@ -282,27 +296,40 @@ export default function ComparePage() {
     }
   };
 
-  const addIgnoredPath = () => {
+  const addIgnoreRule = React.useCallback((candidate: string, allowWildcard: boolean): boolean => {
     try {
-      const path = validateExactIgnorePath(ignoreInput);
+      const path = validateIgnorePath(candidate, allowWildcard);
       if (ignoredPaths.includes(path)) {
         toast({ title: 'Path already ignored', description: path });
-        return;
+        return false;
       }
       setIgnoredPaths((current) => [...current, path]);
-      setIgnoreInput('');
+      if (candidate === ignoreInput) setIgnoreInput('');
+      return true;
     } catch (error) {
       toast({
         title: 'Invalid ignore path',
-        description: error instanceof Error ? error.message : 'Enter an exact JSON Path.',
+        description: error instanceof Error ? error.message : 'Enter a valid JSON Path.',
         variant: 'destructive',
       });
+      return false;
     }
-  };
+  }, [ignoreInput, ignoredPaths, toast]);
 
-  const ignoreResultPath = (path: string) => {
-    if (!ignoredPaths.includes(path)) setIgnoredPaths((current) => [...current, path]);
-  };
+  const addIgnoredPath = React.useCallback(() => {
+    addIgnoreRule(ignoreInput, ignoreInputMode === 'wildcard');
+  }, [addIgnoreRule, ignoreInput, ignoreInputMode]);
+
+  const ignoreResultPath = React.useCallback((path: string) => {
+    addIgnoreRule(path, false);
+  }, [addIgnoreRule]);
+
+  const ignoreAcrossJobsAndProfiles = React.useCallback((path: string) => {
+    const wildcardPath = wildcardArrayIndexes(path);
+    if (addIgnoreRule(wildcardPath, true)) {
+      toast({ title: 'Wildcard rule added', description: wildcardPath });
+    }
+  }, [addIgnoreRule, toast]);
 
   const addManualJobMapping = () => {
     if (manualSourceIndex === '' || manualReferenceIndex === '') {
@@ -351,15 +378,14 @@ export default function ComparePage() {
     [comparison],
   );
 
-  const result = React.useMemo(
+  const rawResult = React.useMemo(
     () => {
       if (!comparison) return null;
-      const activeIgnoredPaths = ignoreRulesEnabled ? ignoredPaths : [];
       if (strategy === 'titan-job-aware') {
         return compareTitanJobs(
           comparison.source.value,
           comparison.reference.value,
-          activeIgnoredPaths,
+          [],
           manualMappings,
         );
       }
@@ -373,12 +399,18 @@ export default function ComparePage() {
         return compareJson(
           selectLegacyArrayRoot(comparison.source.value),
           selectLegacyArrayRoot(comparison.reference.value),
-          activeIgnoredPaths,
+          [],
         );
       }
-      return compareJson(comparison.source.value, comparison.reference.value, activeIgnoredPaths);
+      return compareJson(comparison.source.value, comparison.reference.value);
     },
-    [comparison, ignoreRulesEnabled, ignoredPaths, manualMappings, strategy],
+    [comparison, manualMappings, strategy],
+  );
+  const result = React.useMemo(
+    () => rawResult
+      ? applyIgnoreRules(rawResult, ignoreRulesEnabled ? ignoredPaths : [])
+      : null,
+    [ignoreRulesEnabled, ignoredPaths, rawResult],
   );
 
   const canCompare = !isComparing &&
@@ -427,28 +459,42 @@ export default function ComparePage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="w-full max-w-xs space-y-1.5">
-              <label htmlFor="comparison-strategy" className="text-xs font-medium text-foreground">
-                Comparison strategy
-              </label>
-              <Select
-                value={strategy}
-                onValueChange={(value) => setStrategy(value as ComparisonStrategy)}
-              >
-                <SelectTrigger id="comparison-strategy" className="h-9">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="titan-job-aware">TITAN Job-Aware</SelectItem>
-                  <SelectItem value="full-json">Full JSON Structural</SelectItem>
-                  <SelectItem value="legacy-first-job">Legacy First Job Only</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
             <p className="pb-2 text-[11px] text-muted-foreground">
               Maximum input size: {MAX_JSON_FILE_BYTES / (1024 * 1024)} MB per file.
             </p>
           </div>
+          <details className="rounded-md border border-border/70 bg-background/30 px-3 py-2">
+            <summary className="cursor-pointer text-xs font-medium text-foreground">
+              Advanced Options
+            </summary>
+            <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(12rem,18rem)_minmax(0,1fr)] sm:items-end">
+              <div className="space-y-1.5">
+                <label htmlFor="comparison-strategy" className="text-xs font-medium text-foreground">
+                  Comparison strategy
+                </label>
+                <Select
+                  value={strategy}
+                  onValueChange={(value) => setStrategy(value as ComparisonStrategy)}
+                >
+                  <SelectTrigger id="comparison-strategy" className="h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="full-json">Full JSON Structural</SelectItem>
+                    <SelectItem value="titan-job-aware">TITAN Job-Aware</SelectItem>
+                    <SelectItem value="legacy-first-job">Legacy First Job Only</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <p className="text-[11px] leading-4 text-muted-foreground">
+                {strategy === 'titan-job-aware'
+                  ? 'Pairs Jobs by unique identity and verified technical structure; use when Job order or identifiers differ. Uncertain pairs remain ambiguous or unmatched.'
+                  : strategy === 'legacy-first-job'
+                    ? 'Compatibility mode: compares only the first item of a root array. Remaining Jobs are excluded.'
+                    : 'Default: compares the complete JSON root and preserves array order. No Job or codec is excluded.'}
+              </p>
+            </div>
+          </details>
 
           <div className="grid items-center gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <section className="min-w-0 space-y-3 rounded-lg border border-border/80 bg-background/35 p-3 sm:p-4">
@@ -504,7 +550,85 @@ export default function ComparePage() {
 
           <div className="flex flex-col gap-3 border-t border-border pt-3 xl:flex-row xl:items-center xl:justify-between">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-              <div className="flex min-w-[15rem] flex-1 items-center gap-2">
+              <Popover open={ignoreRulesOpen} onOpenChange={setIgnoreRulesOpen}>
+                <PopoverTrigger asChild>
+                  <Button type="button" variant="outline" className="h-9">
+                    Ignore Rules
+                    <Badge variant="secondary" className="ml-1">{ignoredPaths.length}</Badge>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-[min(22rem,calc(100vw-2rem))] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-semibold">Ignore Rules</div>
+                      <p className="text-[11px] text-muted-foreground">Rules filter diff rows; Job coverage is unchanged.</p>
+                    </div>
+                    <div className="flex gap-1">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[10px]"
+                        onClick={() => setIgnoredPaths((current) => [
+                          ...new Set([...current, ...IGNORE_PRESETS.map((preset) => preset.path)]),
+                        ])}
+                      >
+                        Select All
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[10px]"
+                        onClick={() => setIgnoredPaths([])}
+                      >
+                        Clear All
+                      </Button>
+                    </div>
+                  </div>
+                  {(['Identity', 'Input', 'Output'] as const).map((group) => (
+                    <fieldset key={group} className="space-y-1">
+                      <legend className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {group}
+                      </legend>
+                      {IGNORE_PRESETS.filter((preset) => preset.group === group).map((preset) => (
+                        <label key={preset.path} className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-muted/50">
+                          <Checkbox
+                            checked={ignoredPaths.includes(preset.path)}
+                            onCheckedChange={(checked) => {
+                              setIgnoredPaths((current) => checked === true
+                                ? [...new Set([...current, preset.path])]
+                                : current.filter((path) => path !== preset.path));
+                            }}
+                            aria-label={`Ignore ${preset.label}`}
+                            className="mt-0.5"
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-xs font-medium">{preset.label}</span>
+                            <code className="block break-all text-[10px] text-muted-foreground">{preset.path}</code>
+                          </span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  ))}
+                  <p className="border-t border-border pt-2 text-[10px] leading-4 text-muted-foreground">
+                    Root array wildcards also match a root object where the outer Job array is absent.
+                  </p>
+                </PopoverContent>
+              </Popover>
+              <div className="flex min-w-[17rem] flex-1 items-center gap-2">
+                <Select
+                  value={ignoreInputMode}
+                  onValueChange={(value) => setIgnoreInputMode(value as 'exact' | 'wildcard')}
+                >
+                  <SelectTrigger className="h-9 w-36" aria-label="Custom ignore path type">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="exact">Exact Path</SelectItem>
+                    <SelectItem value="wildcard">Wildcard Path</SelectItem>
+                  </SelectContent>
+                </Select>
                 <Input
                   value={ignoreInput}
                   onChange={(event) => setIgnoreInput(event.target.value)}
@@ -514,13 +638,13 @@ export default function ComparePage() {
                       addIgnoredPath();
                     }
                   }}
-                  placeholder="Exact path, e.g. $.Input[0].Url"
-                  aria-label="Exact JSON Path to ignore"
+                  placeholder={ignoreInputMode === 'exact' ? 'Exact path, e.g. $.Input[0].Url' : 'Wildcard path, e.g. $[*].Name'}
+                  aria-label={`Custom ${ignoreInputMode} JSON Path to ignore`}
                   className="h-9"
                 />
                 <Button type="button" variant="outline" size="sm" className="h-9" onClick={addIgnoredPath}>
                   <Plus className="size-4" />
-                  Ignore path
+                  Add Rule
                 </Button>
               </div>
               <label className="flex h-9 items-center gap-2 rounded-md border border-input px-2.5 text-xs text-foreground">
@@ -673,7 +797,8 @@ export default function ComparePage() {
             sourceLabel={comparison.source.label}
             referenceLabel={comparison.reference.label}
             ignoredPaths={ignoreRulesEnabled ? ignoredPaths : []}
-            onIgnorePath={ignoreResultPath}
+            onIgnoreExactPath={ignoreResultPath}
+            onIgnoreWildcardPath={ignoreAcrossJobsAndProfiles}
           />
         </>
       )}
