@@ -25,6 +25,7 @@ import {
 
 export const moduleVisibility = {
   titanConfigurator: true,
+  batchConfiguration: true,
   compareJson: true,
   auditProfile: true,
   templateLibrary: false,
@@ -69,6 +70,16 @@ const configuratorItem: NavigationItem = {
   visibilityKey: 'titanConfigurator',
 };
 
+const batchConfigurationItem: NavigationItem = {
+  label: 'Batch Configuration',
+  href: '/batch',
+  kind: 'route',
+  icon: Layers,
+  description: 'Generate every configuration for a template, IP type and site as one ZIP.',
+  showOnDashboard: true,
+  visibilityKey: 'batchConfiguration',
+};
+
 const compareItem: NavigationItem = {
   label: 'Compare JSON',
   href: '/compare',
@@ -110,7 +121,6 @@ const standardProfileLibraryItem: NavigationItem = {
 };
 
 const plannedItems: NavigationItem[] = [
-  { label: 'Batch Configuration', kind: 'planned', icon: Layers },
   { label: 'Debug Package Analyzer', kind: 'planned', icon: FileSearch },
   { label: 'Log Analyzer', kind: 'planned', icon: Activity },
   { label: 'MPEG-TS Inspector', kind: 'planned', icon: Film },
@@ -133,12 +143,12 @@ export const moduleNavigationSections: NavigationSection[] = [
     title: 'Configuration',
     items: [
       configuratorItem,
+      batchConfigurationItem,
       compareItem,
       auditItem,
       templateLibraryItem,
       standardProfileLibraryItem,
       plannedItems[0],
-      plannedItems[1],
       {
         label: 'Ateme Editor (Legacy)',
         href: '/ateme',
@@ -150,11 +160,11 @@ export const moduleNavigationSections: NavigationSection[] = [
   },
   {
     title: 'Diagnostics',
-    items: plannedItems.slice(2, 6),
+    items: plannedItems.slice(1, 5),
   },
   {
     title: 'Infrastructure',
-    items: plannedItems.slice(6, 10),
+    items: plannedItems.slice(5, 9),
   },
   {
     title: 'Operations',
@@ -166,7 +176,7 @@ export const moduleNavigationSections: NavigationSection[] = [
         icon: ListChecks,
         visibilityKey: 'checklist',
       },
-      ...plannedItems.slice(10),
+      ...plannedItems.slice(9),
     ],
   },
   {
