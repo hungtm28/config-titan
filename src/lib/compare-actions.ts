@@ -1,22 +1,11 @@
 'use server';
 
-import { headers } from 'next/headers';
 import { detailedDiff } from 'deep-object-diff';
-
-// Helper to get base URL
-async function getBaseUrl() {
-  const heads = headers();
-  const protocol = heads.get('x-forwarded-proto') || 'http';
-  const host = heads.get('host');
-  return `${protocol}://${host}`;
-}
+import { fetchTemplateFile } from './server-template';
 
 async function getTemplateContent(templateName: string): Promise<any> {
   try {
-    const baseUrl = await getBaseUrl();
-    const response = await fetch(`${baseUrl}/templates/${templateName}`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`Template file not found: ${templateName}`);
-    return await response.json();
+    return await fetchTemplateFile(templateName, 'compare');
   } catch (error) {
     console.error(`Error fetching template content for ${templateName}:`, error);
     throw new Error(`Failed to load template: ${templateName}`);

@@ -21,9 +21,27 @@ export interface TitanJsonEntry {
             Tracks?: {
                 VideoTracks?: VideoTrack[];
             };
+            FormatConfigurations?: FormatConfiguration[];
         };
     };
     Outputs?: (OutputGroup[] | null)[] | null;
+}
+
+export interface FormatConfiguration {
+    Type?: string;
+    TSMuxer?: {
+        Profiles?: MuxerProfile[];
+    };
+}
+
+export interface MuxerProfile {
+    TracksMapping?: {
+        VideoTrackList?: VideoTrackMapping[];
+    };
+}
+
+export interface VideoTrackMapping {
+    VariantIdx?: number;
 }
 
 export interface VideoTrack {

@@ -5,6 +5,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PageHeader } from '@/components/page-header';
+import {
+  getAvailableTemplateEntries,
+  parseTemplateCatalog,
+  type TemplateCatalogEntry,
+} from '@/lib/template-catalog';
+import { useToast } from '@/hooks/use-toast';
 
 // Define the type for your template data
 type TemplateData = {
@@ -12,31 +19,58 @@ type TemplateData = {
 };
 
 export default function AtemeConfigurator() {
-  const [templates, setTemplates] = useState<string[]>([]);
+  const [templates, setTemplates] = useState<TemplateCatalogEntry[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [templateData, setTemplateData] = useState<TemplateData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const { toast } = useToast();
 
   // Fetch the list of templates on component mount
   useEffect(() => {
-    fetch('/templates/index.json')
-      .then((res) => res.json())
-      .then((data) => setTemplates(data.templates)); // Correctly access the templates array
-  }, []);
+    let active = true;
+    fetch('/templates/index.json', { cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Catalog request failed (${response.status}).`);
+        return response.json();
+      })
+      .then((data: unknown) => {
+        if (active) setTemplates(getAvailableTemplateEntries(parseTemplateCatalog(data)));
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast({
+            title: 'Template catalog unavailable',
+            description: error instanceof Error ? error.message : 'Unable to load the catalog.',
+            variant: 'destructive',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   // Fetch the data for the selected template
   useEffect(() => {
     if (selectedTemplate) {
       setIsLoading(true);
-      fetch(`/templates/${selectedTemplate}`)
+      const templatePath = selectedTemplate.split('/').map(encodeURIComponent).join('/');
+      fetch(`/templates/${templatePath}`)
         .then((res) => res.json())
         .then((data) => {
           setTemplateData(data);
           setIsLoading(false);
         })
-        .catch(() => setIsLoading(false));
+        .catch((error: unknown) => {
+          setIsLoading(false);
+          toast({
+            title: 'Template could not be loaded',
+            description: error instanceof Error ? error.message : 'Unable to load the template.',
+            variant: 'destructive',
+          });
+        });
     }
-  }, [selectedTemplate]);
+  }, [selectedTemplate, toast]);
 
   // Handle changes to the form data
   const handleDataChange = (path: string, value: any) => {
@@ -61,25 +95,30 @@ export default function AtemeConfigurator() {
       const currentPath = path ? `${path}.${key}` : key;
       if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
         return (
-          <Card key={currentPath} className="mt-4">
-            <CardHeader>
-              <CardTitle className="capitalize">{key.replace(/_/g, ' ')}</CardTitle>
-            </CardHeader>
-            <CardContent>
-                {renderForm(value, currentPath)}
-            </CardContent>
-          </Card>
+          <section
+            key={currentPath}
+            aria-labelledby={`${currentPath}-heading`}
+            className="space-y-2 border-l border-border/70 pl-3 sm:pl-4"
+          >
+            <h3
+              id={`${currentPath}-heading`}
+              className="border-b border-border/60 py-2 text-sm font-semibold capitalize text-foreground"
+            >
+              {key.replace(/_/g, ' ')}
+            </h3>
+            <div className="space-y-1">{renderForm(value, currentPath)}</div>
+          </section>
         );
       } else if (typeof value !== 'object') {
         return (
-          <div key={currentPath} className="grid grid-cols-2 gap-4 items-center mt-2">
-            <Label htmlFor={currentPath} className="text-right capitalize">{key.replace(/_/g, ' ')}</Label>
+          <div key={currentPath} className="grid gap-1.5 border-b border-border/40 py-2 last:border-b-0 sm:grid-cols-[minmax(12rem,0.4fr)_minmax(0,1fr)] sm:items-center sm:gap-4">
+            <Label htmlFor={currentPath} className="capitalize text-muted-foreground">{key.replace(/_/g, ' ')}</Label>
             <Input
               id={currentPath}
               type="text"
               value={value}
               onChange={(e) => handleDataChange(currentPath, e.target.value)}
-              className="col-span-1"
+              className="h-9 min-w-0"
             />
           </div>
         );
@@ -102,44 +141,53 @@ export default function AtemeConfigurator() {
   };
 
   return (
-    <div className="container mx-auto p-4">
-      <header className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">Ateme Titan Live Configurator</h1>
-      </header>
+    <div className="w-full space-y-4">
+      <PageHeader
+        eyebrow="Legacy tool / Editor"
+        title="Ateme Titan Live Configurator"
+        description="Edit a catalog template and export the edited JSON configuration."
+      />
 
-      <Card>
-        <CardHeader>
-            <CardTitle>Template Selection</CardTitle>
+      <Card className="border-border/80">
+        <CardHeader className="p-3 pb-2 sm:px-4">
+          <CardTitle className="text-base">Template selection</CardTitle>
         </CardHeader>
-        <CardContent>
-            <div className="grid grid-cols-2 gap-4 items-center">
-                <Label htmlFor="template-select">Select a template:</Label>
-                <Select onValueChange={setSelectedTemplate} value={selectedTemplate}>
-                    <SelectTrigger id="template-select">
-                        <SelectValue placeholder="--Please choose a template--" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {templates.map((template) => (
-                        <SelectItem key={template} value={template}>
-                            {template}
-                        </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-            </div>
+        <CardContent className="p-3 pt-2 sm:px-4">
+          <div className="grid gap-2 sm:grid-cols-[minmax(12rem,0.35fr)_minmax(0,1fr)] sm:items-center sm:gap-4">
+            <Label htmlFor="template-select" className="text-muted-foreground">Select a template</Label>
+            <Select onValueChange={setSelectedTemplate} value={selectedTemplate}>
+              <SelectTrigger id="template-select">
+                <SelectValue placeholder="--Please choose a template--" />
+              </SelectTrigger>
+              <SelectContent>
+                {templates.map((template) => (
+                  <SelectItem key={template.filename} value={template.filename}>
+                    {template.displayName}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </CardContent>
       </Card>
 
-      {isLoading && <p className="text-center mt-4">Loading template...</p>}
+      {isLoading && (
+        <p role="status" className="rounded-md border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          Loading template...
+        </p>
+      )}
 
       {templateData && !isLoading && (
-        <div className="mt-4">
-            <div className="flex justify-between items-center mb-4">
-                <h2 className="text-xl font-semibold">Editing: {selectedTemplate}</h2>
-                <Button onClick={exportJson}>Export JSON</Button>
+        <section className="min-w-0 space-y-3">
+          <div className="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Editing template</p>
+              <h2 className="truncate font-mono text-sm font-semibold">{selectedTemplate}</h2>
             </div>
-          <div>{renderForm(templateData)}</div>
-        </div>
+            <Button onClick={exportJson} className="w-full sm:w-auto">Export JSON</Button>
+          </div>
+          <div className="min-w-0">{renderForm(templateData)}</div>
+        </section>
       )}
     </div>
   );
