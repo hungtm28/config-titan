@@ -94,6 +94,19 @@ Standard Profile Library (local, read-only source)
 - `standard-profiles/repository.ts` lưu các bộ chuẩn cá nhân trong IndexedDB, chỉ trên browser hiện tại; import JSON kiểm tra schema/giới hạn dung lượng; không có API, Server Action hay localStorage cho catalog hoặc standard sets.
 - Các technical codes không có mapping đáng tin cậy, như Progressive/Interlaced, CPU Tuning và DRM Enabled, được biểu thị Missing/Unknown thay vì suy diễn. Codec-specific audio bitrate branches không áp dụng được đánh dấu Not Applicable; Profile Name không có trong muxer profile hiện khảo sát nên mang trạng thái Missing.
 
+## Batch Configuration Engine — Phase 5A
+
+- `src/lib/batch/` là lớp điều phối thuần TypeScript, không import UI. `engine.ts` nhận `generate` qua dependency injection; Server Action `batch-actions.ts` truyền `generateJson()` hiện có nên logic sinh cấu hình, IP Mapping và template fetch không bị sao chép hay sửa.
+- `validation.ts` kiểm tra trước khi sinh (Error/Warning), `analysis.ts` kiểm tra Job/codec của output và overlap multicast sau khi sinh, `export.ts`/`zip.ts` tạo file tải xuống, summary và ZIP không cần thư viện ngoài. Giới hạn nằm ở `limits.ts`.
+- Phase 5A không thêm route, navigation hay thay đổi Configurator; Server Action batch chưa được UI nào gọi.
+
+## Phase 5B — Automatic Batch Configuration
+
+- Nguồn lựa chọn dùng chung: `src/lib/configurator-options.ts` (Site, IP Type, IP Output theo IP Type, Logo, Logo Position, `buildConfiguratorFilename`). `ConfiguratorForm` và Batch cùng import; module này không chứa IP Mapping nên an toàn khi vào client bundle. Test duyệt import closure của hai component để chắc chắn `ip-mapping-rules.json` không vào client.
+- `src/lib/batch/combinations.ts` tạo Template × IP Outputs × Sites (mặc định toàn bộ IP Output của IP Type), tên ZIP và chia logical batch. `src/lib/batch/workflow.ts` điều phối ở client: validate theo logical batch ≤ 50 row, sinh tuần tự các chunk ≤ 5 row qua Server Action (Next.js tuần tự hóa các Server Action từ client), merge kết quả, retry chỉ các row Failed.
+- Mapping chỉ được đọc ở server: client gọi `validateBatch`/`generateBatchChunk`. Thiếu mapping (kể cả IP Output không có trong `valueMap` của nhóm cần dùng) là Error, row không được sinh.
+- UI `/batch` (`src/components/batch-configuration.tsx`) là route được đăng ký trong navigation và `moduleVisibility.batchConfiguration`; ZIP dựng bằng ZIP writer Phase 5A (cho phép một cấp thư mục `HN/`, `HCM/`).
+
 ## Audit Profile and retained Smart Audit engines
 
 ```text

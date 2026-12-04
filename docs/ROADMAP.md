@@ -4,7 +4,8 @@
 
 ## Trạng thái hiện tại
 
-- **Release v0.4.0 — Configuration Intelligence:** hoàn tất Phase 4; release scope giữ Compare mặc định Full JSON Structural, Audit extraction-only và các module Hidden/Inactive. JSON Template Standard V13 không đổi.
+- **Release candidate v0.5.0 — Configuration Intelligence:** chủ dự án nghiệm thu Phase 5A/5B và phê duyệt phát hành trực tiếp; trạng thái Production Deployment cần xác nhận trên Vercel. JSON Template Standard V13 không đổi.
+- **Release v0.4.0 — Configuration Intelligence:** hoàn tất Phase 4; release scope giữ Compare mặc định Full JSON Structural, Audit extraction-only và các module Hidden/Inactive.
 - **Phase 3 – UI Foundation: hoàn tất.** App Shell, sidebar/navigation registry, dashboard, Dark/Light/System, Settings/About và đồng bộ trình bày các route hiện có đã được đưa vào; App Version là v0.3.0.
 - Golden Master và business logic không đổi. Module Planned vẫn là Coming Soon; Template Library, Standard Profile Library và Ateme Editor được cấu hình riêng là Hidden/Inactive, không phải Coming Soon.
 - **Phase 3.1 – Security & Access Control: Deferred theo quyết định người dùng.** Giữ nguyên tài liệu khảo sát; chưa triển khai authentication/authorization, chưa di chuyển template và chưa remediation dependencies.
@@ -15,6 +16,7 @@
 - **Phase 4C – Smart Audit engines: đã xây dựng; UI đối chiếu hiện tạm hoãn.** Route `/audit` được đơn giản hóa thành Audit Profile extraction-only; Shared Profile Extraction Engine, matching, coverage và report engines vẫn được giữ độc lập. Advanced JSON Compare là công cụ chính để so sánh cấu hình.
 - **Phase 4C revision – Audit simplification & Compare optimization: triển khai và automated/browser validation PASS trên App v0.3.0.** Bao gồm legacy-compatible Audit summary, Full JSON Structural default, verified codec/structure Job fallback và token-based wildcard Ignore Rules. Browser coverage dùng synthetic inputs; xem [ADVANCED_COMPARE_REPORT.md](ADVANCED_COMPARE_REPORT.md) và [SMART_AUDIT_REPORT.md](SMART_AUDIT_REPORT.md).
 - **Phase 4C final workspace simplification – hoàn tất trên App v0.3.0.** Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi Sidebar, Mobile Navigation và Dashboard; route, catalog/discovery, engines, repository và legacy logic vẫn được giữ. Visibility được bật lại tại `moduleVisibility` trong `src/lib/navigation.ts`.
+- **Phase 5A/5B – Batch Configuration: đã triển khai và được chủ dự án nghiệm thu.** Engine ở Phase 5A; Phase 5B bổ sung giao diện `/batch` đơn giản (Template × IP Type × IP Output × Target Sites), ZIP phân thư mục theo site, retry theo tổ hợp. Không có Excel-like editor, CSV import, Add/Duplicate Row, Bulk Edit hay Channel Name. Xem [BATCH_CONFIGURATION_REPORT.md](BATCH_CONFIGURATION_REPORT.md).
 - Các Phase 4 tiếp theo chưa bắt đầu. Những hạng mục bên dưới vẫn cần được duyệt trước khi triển khai.
 
 ## Nguyên tắc sắp xếp
@@ -65,7 +67,7 @@
 Thực hiện từng module, mỗi module có owner, data classification, acceptance criteria và review riêng:
 
 1. Dual Site Auditor; tái sử dụng Smart Audit và Standard Profile extraction/schema, hỗ trợ Current Template và Saved Standard theo cùng quy tắc nguồn tham chiếu.
-2. Batch Configuration — chỉ sau khi generation contract ổn định và có guardrails preview/dry-run.
+2. Batch Configuration — đã triển khai và nghiệm thu ở Phase 5A/5B; v0.5.0 được duyệt phát hành. Các giới hạn Vercel và đề xuất tương lai được ghi tại [BATCH_CONFIGURATION_REPORT.md](BATCH_CONFIGURATION_REPORT.md).
 3. IP & Multicast Manager — dữ liệu truy cập giới hạn, versioned, không public.
 4. Debug Package Analyzer và MPEG-TS Inspector.
 5. Signal Flow Mapper.
