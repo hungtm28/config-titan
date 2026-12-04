@@ -1,22 +1,332 @@
 {
-    "templates": [
-        "4K_1Audio_Music.json",
-        "4K_1audio.json",
-        "4K_2audio.json",
-        "4K_3Audio.json",
-        "EPL_4K_2audio.json",
-        "EPL_4KA_1audio.json",
-        "EPL_4KA_2audio.json",
-        "EPL_4KA_3audio.json",
-        "EPL_4KB_1audio.json",
-        "EPL_4KB_2audio.json",
-        "EPL_4KB_3audio.json",
-        "EPL_HD_1audio.json",
-        "EPL_HD_2audio.json",
-        "EPL_HD_3audio.json",
-        "HD_1audio_Music.json",
-        "HD_1audio.json",
-        "HD_2audio.json",
-        "HD_3audio.json"
-    ]
+  "templates": [
+    "4K_1Audio_Music.json",
+    "4K_1audio.json",
+    "4K_2audio.json",
+    "4K_3Audio.json",
+    "EPL_4K_2audio.json",
+    "EPL_4KA_1audio.json",
+    "EPL_4KA_2audio.json",
+    "EPL_4KA_3audio.json",
+    "EPL_4KB_1audio.json",
+    "EPL_4KB_2audio.json",
+    "EPL_4KB_3audio.json",
+    "EPL_HD_1audio.json",
+    "EPL_HD_2audio.json",
+    "EPL_HD_3audio.json",
+    "HD_1audio_Music.json",
+    "HD_1audio.json",
+    "HD_2audio.json",
+    "HD_3audio.json"
+  ],
+  "entries": [
+    {
+      "filename": "4K_1Audio_Music.json",
+      "displayName": "4K_1Audio_Music",
+      "enabled": true,
+      "displayOrder": 0,
+      "fileSize": 173769,
+      "contentHash": "d9b2c5a49185ea244262199485fa1fc53d0c3cfc8e8e8c983559e62cd0434a50",
+      "jobCount": 1,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "4K_1audio.json",
+      "displayName": "4K_1audio",
+      "enabled": true,
+      "displayOrder": 1,
+      "fileSize": 172963,
+      "contentHash": "72adb9a24b2a80393599f9203b93c978acbe5ec5cd3c2884d9af7861c87a1dea",
+      "jobCount": 1,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "4K_2audio.json",
+      "displayName": "4K_2audio",
+      "enabled": true,
+      "displayOrder": 2,
+      "fileSize": 182254,
+      "contentHash": "95af3e7759c8034349ecd89e10599c7eb3d38f8726b176bec0e470654c8db9c8",
+      "jobCount": 1,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "4K_3Audio.json",
+      "displayName": "4K_3Audio",
+      "enabled": true,
+      "displayOrder": 3,
+      "fileSize": 193404,
+      "contentHash": "b8daff4ce325ebf6bb5e775071a155ad017a97bfb8b7795cc8b9ce95c430661e",
+      "jobCount": 1,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_4K_2audio.json",
+      "displayName": "EPL_4K_2audio",
+      "enabled": true,
+      "displayOrder": 4,
+      "fileSize": 393050,
+      "contentHash": "67b2aeeda97882b57251905d6ecc5916e849219c385560239464cb45866a793c",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_4KA_1audio.json",
+      "displayName": "EPL_4KA_1audio",
+      "enabled": true,
+      "displayOrder": 5,
+      "fileSize": 297445,
+      "contentHash": "054fa2d32d783c45b00674b114dad581d0b3d4caee74dd8041e16cd626f52763",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_4KA_2audio.json",
+      "displayName": "EPL_4KA_2audio",
+      "enabled": true,
+      "displayOrder": 6,
+      "fileSize": 303985,
+      "contentHash": "cea1591db3f9a5237c0fed366d9299b321eef0f515814544ea10f5194892cf5b",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_4KA_3audio.json",
+      "displayName": "EPL_4KA_3audio",
+      "enabled": true,
+      "displayOrder": 7,
+      "fileSize": 336509,
+      "contentHash": "79ba20328944bb09ae00d257592eacc0c200d752d8d8cf4a0402b5a55c3edebc",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_4KB_1audio.json",
+      "displayName": "EPL_4KB_1audio",
+      "enabled": true,
+      "displayOrder": 8,
+      "fileSize": 281013,
+      "contentHash": "9eea04e55e739269157bb5b7257ca946dc92820ebc3dcc6ecb937ac25680d8bd",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_4KB_2audio.json",
+      "displayName": "EPL_4KB_2audio",
+      "enabled": true,
+      "displayOrder": 9,
+      "fileSize": 287976,
+      "contentHash": "a9579ad460bb3b9011234a437f3727cd69600805206451f7ece42846a5edcec1",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_4KB_3audio.json",
+      "displayName": "EPL_4KB_3audio",
+      "enabled": true,
+      "displayOrder": 10,
+      "fileSize": 319597,
+      "contentHash": "c8c3b5d1e2cd7079340e8106745f10001776ac05e3a029572a2d95fbc2b34211",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_HD_1audio.json",
+      "displayName": "EPL_HD_1audio",
+      "enabled": true,
+      "displayOrder": 11,
+      "fileSize": 267281,
+      "contentHash": "542f6f23f443e16f04d6a428dd5d25ac882cd8cc0f36b35c9956611b016f5c99",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_HD_2audio.json",
+      "displayName": "EPL_HD_2audio",
+      "enabled": true,
+      "displayOrder": 12,
+      "fileSize": 289347,
+      "contentHash": "931720a7245f4895c72767b50abca093924913da265561c9037f4a1c5e92ed4a",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_HD_3audio.json",
+      "displayName": "EPL_HD_3audio",
+      "enabled": true,
+      "displayOrder": 13,
+      "fileSize": 303621,
+      "contentHash": "361e1ebcedf960c46e97e2fbc1ca34e4bc5a3d99bdbd2427b2edf84305081604",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "HD_1audio_Music.json",
+      "displayName": "HD_1audio_Music",
+      "enabled": true,
+      "displayOrder": 14,
+      "fileSize": 145065,
+      "contentHash": "75b504e0f961e71d896d90df9cbc82664af02a5391053403d3cee949165a71dd",
+      "jobCount": 1,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "HD_1audio.json",
+      "displayName": "HD_1audio",
+      "enabled": true,
+      "displayOrder": 15,
+      "fileSize": 145060,
+      "contentHash": "59d93a475291c5390dfd457f4ccc755d5fdf52e71d0fb38c329db42058944375",
+      "jobCount": 1,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "HD_2audio.json",
+      "displayName": "HD_2audio",
+      "enabled": true,
+      "displayOrder": 16,
+      "fileSize": 154230,
+      "contentHash": "5f878b925f672a505a6c65d58cde803abea1e0fb627542804896034fd22e6b46",
+      "jobCount": 1,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "HD_3audio.json",
+      "displayName": "HD_3audio",
+      "enabled": true,
+      "displayOrder": 17,
+      "fileSize": 163402,
+      "contentHash": "0c65a1fc41368c2461060b4ef8b236246666b020f192adf0d07c5e444955f0bd",
+      "jobCount": 1,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    }
+  ],
+  "configuratorTemplates": [
+    "4K_1Audio_Music.json",
+    "4K_1audio.json",
+    "4K_2audio.json",
+    "4K_3Audio.json",
+    "EPL_4K_2audio.json",
+    "EPL_4KA_1audio.json",
+    "EPL_4KA_2audio.json",
+    "EPL_4KA_3audio.json",
+    "EPL_4KB_1audio.json",
+    "EPL_4KB_2audio.json",
+    "EPL_4KB_3audio.json",
+    "EPL_HD_1audio.json",
+    "EPL_HD_2audio.json",
+    "EPL_HD_3audio.json",
+    "HD_1audio_Music.json",
+    "HD_1audio.json",
+    "HD_2audio.json",
+    "HD_3audio.json"
+  ]
 }

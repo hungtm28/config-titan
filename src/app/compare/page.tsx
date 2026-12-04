@@ -1,24 +1,20 @@
 'use client';
 
 import * as React from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
 import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-} from '@/components/ui/card';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
+  ArrowLeftRight,
+  FileJson2,
+  FileUp,
+  GitCompareArrows,
+  Loader2,
+  Plus,
+  X,
+} from 'lucide-react';
+import { ComparisonResults } from '@/components/compare/comparison-results';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import {
   Select,
   SelectContent,
@@ -26,206 +22,660 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { Files, Upload, GitCompare, Loader2 } from 'lucide-react';
-import { getTemplateFileNames } from '@/lib/actions';
-import { compareFiles } from '@/lib/compare-actions';
+import {
+  compareJson,
+  selectLegacyArrayRoot,
+} from '@/lib/comparison/diff-engine';
+import { compareTitanJobs, extractTitanJobs } from '@/lib/comparison/job-matching';
+import {
+  JsonInputError,
+  MAX_JSON_FILE_BYTES,
+  parseJsonDocument,
+  validateExactIgnorePath,
+} from '@/lib/comparison/json-utils';
+import type {
+  ComparisonMode,
+  ComparisonStrategy,
+  JsonValue,
+  ManualJobMapping,
+} from '@/lib/comparison/types';
+import {
+  getAvailableTemplateEntries,
+  parseTemplateCatalog,
+  type TemplateCatalogEntry,
+} from '@/lib/template-catalog';
 import { PageHeader } from '@/components/page-header';
 
+type SideSelection =
+  | { kind: 'file'; file?: File }
+  | { kind: 'template'; templateName?: string };
 
-const CompareSchema = z.object({
-  userFile: z
-    .any()
-    .refine((files) => files?.length === 1, 'Please upload one file.'),
-  templateFile: z.string({ required_error: 'Please select a template.' }),
-});
+type LoadedSide = {
+  value: JsonValue;
+  label: string;
+};
 
-type CompareFormValues = z.infer<typeof CompareSchema>;
+type CompletedComparison = {
+  mode: ComparisonMode;
+  source: LoadedSide;
+  reference: LoadedSide;
+};
+
+const EMPTY_FILE: SideSelection = { kind: 'file' };
+const EMPTY_TEMPLATE: SideSelection = { kind: 'template' };
+
+function getDefaultSelections(mode: ComparisonMode): [SideSelection, SideSelection] {
+  if (mode === 'file-file') return [{ ...EMPTY_FILE }, { ...EMPTY_FILE }];
+  if (mode === 'template-template') return [{ ...EMPTY_TEMPLATE }, { ...EMPTY_TEMPLATE }];
+  return [{ ...EMPTY_FILE }, { ...EMPTY_TEMPLATE }];
+}
+
+async function loadSide(
+  selection: SideSelection,
+  templates: TemplateCatalogEntry[],
+): Promise<LoadedSide> {
+  if (selection.kind === 'file') {
+    if (!selection.file) throw new Error('Select a JSON file for each file input.');
+    if (selection.file.size > MAX_JSON_FILE_BYTES) {
+      throw new JsonInputError(
+        `File "${selection.file.name}" is larger than the ${MAX_JSON_FILE_BYTES / (1024 * 1024)} MB limit.`,
+        'file-too-large',
+      );
+    }
+    return {
+      value: parseJsonDocument(await selection.file.text()),
+      label: selection.file.name,
+    };
+  }
+
+  if (!selection.templateName) throw new Error('Select a template for each template input.');
+  const templatePath = selection.templateName.split('/').map(encodeURIComponent).join('/');
+  const response = await fetch(`/templates/${templatePath}`, {
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    throw new Error(`Could not load template "${selection.templateName}" (${response.status}).`);
+  }
+  const content = await response.text();
+  return {
+    value: parseJsonDocument(content),
+    label:
+      templates.find((template) => template.filename === selection.templateName)?.displayName ??
+      selection.templateName,
+  };
+}
+
+function InputSelection({
+  side,
+  selection,
+  templates,
+  onChange,
+  onFileTooLarge,
+}: {
+  side: 'Source' | 'Reference';
+  selection: SideSelection;
+  templates: TemplateCatalogEntry[];
+  onChange: (selection: SideSelection) => void;
+  onFileTooLarge: (fileName: string) => void;
+}) {
+  if (selection.kind === 'file') {
+    return (
+      <div className="space-y-2">
+        <label htmlFor={`${side.toLowerCase()}-json-file`} className="text-xs font-medium text-foreground">
+          {side} JSON file
+        </label>
+        <Input
+          id={`${side.toLowerCase()}-json-file`}
+          type="file"
+          accept=".json,application/json"
+          className="h-10 text-sm"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (!file) {
+              onChange({ kind: 'file' });
+              return;
+            }
+            if (file.size > MAX_JSON_FILE_BYTES) {
+              onChange({ kind: 'file' });
+              onFileTooLarge(file.name);
+              event.target.value = '';
+              return;
+            }
+            onChange({ kind: 'file', file });
+          }}
+        />
+        <div className="min-h-4 truncate text-[11px] text-muted-foreground" title={selection.file?.name}>
+          {selection.file ? `${selection.file.name} · ${(selection.file.size / 1024).toFixed(1)} KB` : 'No file selected'}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <label htmlFor={`${side.toLowerCase()}-template`} className="text-xs font-medium text-foreground">
+        {side} template
+      </label>
+      <Select
+        value={selection.templateName ?? ''}
+        onValueChange={(templateName) => onChange({ kind: 'template', templateName })}
+        disabled={templates.length === 0}
+      >
+        <SelectTrigger id={`${side.toLowerCase()}-template`} className="h-10">
+          <SelectValue placeholder={templates.length ? 'Select a template...' : 'Loading catalog...'} />
+        </SelectTrigger>
+        <SelectContent>
+          {templates.map((template) => (
+            <SelectItem key={template.filename} value={template.filename}>
+              {template.displayName}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
 
 export default function ComparePage() {
+  const [mode, setMode] = React.useState<ComparisonMode>('file-template');
+  const [strategy, setStrategy] = React.useState<ComparisonStrategy>('titan-job-aware');
+  const [source, setSource] = React.useState<SideSelection>({ kind: 'file' });
+  const [reference, setReference] = React.useState<SideSelection>({ kind: 'template' });
+  const [templates, setTemplates] = React.useState<TemplateCatalogEntry[]>([]);
+  const [isLoadingCatalog, setIsLoadingCatalog] = React.useState(true);
   const [isComparing, setIsComparing] = React.useState(false);
-  const [differences, setDifferences] = React.useState<string[]>([]);
-  const [hasCompared, setHasCompared] = React.useState(false);
-  const [templates, setTemplates] = React.useState<{value: string, label: string}[]>([]);
+  const [comparison, setComparison] = React.useState<CompletedComparison | null>(null);
+  const [ignoreInput, setIgnoreInput] = React.useState('');
+  const [ignoredPaths, setIgnoredPaths] = React.useState<string[]>([]);
+  const [ignoreRulesEnabled, setIgnoreRulesEnabled] = React.useState(true);
+  const [manualMappings, setManualMappings] = React.useState<ManualJobMapping[]>([]);
+  const [manualSourceIndex, setManualSourceIndex] = React.useState('');
+  const [manualReferenceIndex, setManualReferenceIndex] = React.useState('');
   const { toast } = useToast();
 
-  const form = useForm<CompareFormValues>({
-    resolver: zodResolver(CompareSchema),
-  });
-  
   React.useEffect(() => {
-    async function fetchTemplates() {
-      const templateNames = await getTemplateFileNames();
-      const formattedTemplates = templateNames.map(name => ({
-        value: name,
-        label: name.replace('.JSON', ''),
-      }));
-      setTemplates(formattedTemplates);
+    let active = true;
+    async function fetchTemplateCatalog() {
+      try {
+        const response = await fetch('/templates/index.json', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Catalog request failed (${response.status}).`);
+        const catalog = parseTemplateCatalog(await response.json());
+        if (active) setTemplates(getAvailableTemplateEntries(catalog));
+      } catch (error) {
+        if (active) {
+          toast({
+            title: 'Template catalog unavailable',
+            description: error instanceof Error ? error.message : 'Unable to load the catalog.',
+            variant: 'destructive',
+          });
+        }
+      } finally {
+        if (active) setIsLoadingCatalog(false);
+      }
     }
-    fetchTemplates();
+    void fetchTemplateCatalog();
+    return () => {
+      active = false;
+    };
+  }, [toast]);
+
+  const clearComparison = React.useCallback(() => {
+    setComparison(null);
+    setManualMappings([]);
+    setManualSourceIndex('');
+    setManualReferenceIndex('');
+    setIgnoredPaths([]);
+    setIgnoreInput('');
+    setIgnoreRulesEnabled(true);
   }, []);
 
-  const fileRef = form.register("userFile");
+  const updateSource = (selection: SideSelection) => {
+    setSource(selection);
+    clearComparison();
+  };
 
-  async function onSubmit(data: CompareFormValues) {
+  const updateReference = (selection: SideSelection) => {
+    setReference(selection);
+    clearComparison();
+  };
+
+  const changeMode = (nextMode: ComparisonMode) => {
+    const [nextSource, nextReference] = getDefaultSelections(nextMode);
+    setMode(nextMode);
+    setSource(nextSource);
+    setReference(nextReference);
+    clearComparison();
+  };
+
+  const swapSides = () => {
+    setSource(reference);
+    setReference(source);
+    clearComparison();
+  };
+
+  const handleCompare = async () => {
     setIsComparing(true);
-    setDifferences([]);
-    setHasCompared(false);
-
-    const file = data.userFile[0];
-    if (!file) {
-      toast({ title: 'Error', description: 'No file selected.', variant: 'destructive' });
-      setIsComparing(false);
-      return;
-    }
-
-    const fileContent = await file.text();
-
     try {
-      const result = await compareFiles(fileContent, data.templateFile);
-      setDifferences(result);
-      setHasCompared(true);
-      if (result.length === 0) {
-        toast({ title: 'No Differences Found', description: 'The two files are identical.' });
-      }
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'An unknown error occurred.';
+      const [sourceSide, referenceSide] = await Promise.all([
+        loadSide(source, templates),
+        loadSide(reference, templates),
+      ]);
+      setComparison({ mode, source: sourceSide, reference: referenceSide });
+      if (!ignoredPaths.length) setIgnoreRulesEnabled(true);
       toast({
-        title: 'Error Comparing Files',
-        description: errorMessage,
+        title: 'Inputs loaded',
+        description: `${sourceSide.label} and ${referenceSide.label} are ready for review.`,
+      });
+    } catch (error) {
+      toast({
+        title: error instanceof JsonInputError && error.code === 'file-too-large'
+          ? 'File is too large'
+          : error instanceof JsonInputError && error.code === 'invalid-json'
+            ? 'Invalid JSON'
+            : 'Could not compare inputs',
+        description: error instanceof Error ? error.message : 'An unexpected error occurred.',
         variant: 'destructive',
       });
     } finally {
       setIsComparing(false);
     }
-  }
+  };
+
+  const addIgnoredPath = () => {
+    try {
+      const path = validateExactIgnorePath(ignoreInput);
+      if (ignoredPaths.includes(path)) {
+        toast({ title: 'Path already ignored', description: path });
+        return;
+      }
+      setIgnoredPaths((current) => [...current, path]);
+      setIgnoreInput('');
+    } catch (error) {
+      toast({
+        title: 'Invalid ignore path',
+        description: error instanceof Error ? error.message : 'Enter an exact JSON Path.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const ignoreResultPath = (path: string) => {
+    if (!ignoredPaths.includes(path)) setIgnoredPaths((current) => [...current, path]);
+  };
+
+  const addManualJobMapping = () => {
+    if (manualSourceIndex === '' || manualReferenceIndex === '') {
+      toast({
+        title: 'Select both Jobs',
+        description: 'Choose one Source Job and one Reference Job to create a manual mapping.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const sourceNumber = Number(manualSourceIndex);
+    const referenceNumber = Number(manualReferenceIndex);
+    if (
+      !Number.isInteger(sourceNumber) ||
+      !Number.isInteger(referenceNumber) ||
+      sourceNumber < 1 ||
+      sourceNumber > sourceJobOptions.length ||
+      referenceNumber < 1 ||
+      referenceNumber > referenceJobOptions.length
+    ) {
+      toast({
+        title: 'Invalid Job selection',
+        description: 'Enter a valid Source and Reference Job number from the overview.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    const sourceIndex = sourceNumber - 1;
+    const referenceIndex = referenceNumber - 1;
+    setManualMappings((current) => [
+      ...current.filter(
+        (mapping) => mapping.sourceIndex !== sourceIndex && mapping.referenceIndex !== referenceIndex,
+      ),
+      { sourceIndex, referenceIndex },
+    ]);
+    setManualSourceIndex('');
+    setManualReferenceIndex('');
+  };
+
+  const sourceJobOptions = React.useMemo(
+    () => comparison ? extractTitanJobs(comparison.source.value) : [],
+    [comparison],
+  );
+  const referenceJobOptions = React.useMemo(
+    () => comparison ? extractTitanJobs(comparison.reference.value) : [],
+    [comparison],
+  );
+
+  const result = React.useMemo(
+    () => {
+      if (!comparison) return null;
+      const activeIgnoredPaths = ignoreRulesEnabled ? ignoredPaths : [];
+      if (strategy === 'titan-job-aware') {
+        return compareTitanJobs(
+          comparison.source.value,
+          comparison.reference.value,
+          activeIgnoredPaths,
+          manualMappings,
+        );
+      }
+      if (strategy === 'legacy-first-job') {
+        if (
+          (Array.isArray(comparison.source.value) && comparison.source.value.length === 0) ||
+          (Array.isArray(comparison.reference.value) && comparison.reference.value.length === 0)
+        ) {
+          return null;
+        }
+        return compareJson(
+          selectLegacyArrayRoot(comparison.source.value),
+          selectLegacyArrayRoot(comparison.reference.value),
+          activeIgnoredPaths,
+        );
+      }
+      return compareJson(comparison.source.value, comparison.reference.value, activeIgnoredPaths);
+    },
+    [comparison, ignoreRulesEnabled, ignoredPaths, manualMappings, strategy],
+  );
+
+  const canCompare = !isComparing &&
+    (source.kind === 'file' ? Boolean(source.file) : Boolean(source.templateName)) &&
+    (reference.kind === 'file' ? Boolean(reference.file) : Boolean(reference.templateName));
 
   return (
     <div className="w-full space-y-4">
       <PageHeader
         eyebrow="Configuration / Validation"
-        title="Compare JSON"
-        description="Compare a selected JSON file with a template from the current catalog."
+        title="Advanced JSON Compare"
+        description="Compare configuration files and catalog templates locally in your browser."
       />
+
       <Card className="w-full border-border/80">
         <CardHeader className="p-4 pb-2 sm:px-5">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Files aria-hidden="true" className="size-4 text-primary" />
-            Comparison inputs
-          </CardTitle>
-          <CardDescription className="text-xs">
-            Choose the source file and the template to compare against.
-          </CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <GitCompareArrows aria-hidden="true" className="size-4 text-primary" />
+                Comparison workspace
+              </CardTitle>
+              <CardDescription className="mt-1 text-xs">
+                JSON files are read and compared in this browser; file contents are not sent to a server.
+              </CardDescription>
+            </div>
+            <Badge variant="outline" className="text-[11px]">
+              {isLoadingCatalog ? 'Loading templates...' : `${templates.length} templates`}
+            </Badge>
+          </div>
         </CardHeader>
-        <CardContent className="p-4 pt-3 sm:p-5 sm:pt-3">
-          <Form {...form}>
-            <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <section className="min-w-0 space-y-2 rounded-lg border border-border/80 bg-background/35 p-3 sm:p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <Upload aria-hidden="true" className="size-4 text-primary" />
-                    Source file
-                  </div>
-                  <FormField
-                    control={form.control}
-                    name="userFile"
-                    render={() => (
-                      <FormItem>
-                        <FormLabel>Source JSON File</FormLabel>
-                        <FormControl>
-                          <Input type="file" accept=".json" {...fileRef} className="h-10 text-sm" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </section>
-                <section className="min-w-0 space-y-2 rounded-lg border border-border/80 bg-background/35 p-3 sm:p-4">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <GitCompare aria-hidden="true" className="size-4 text-primary" />
-                    Reference template
-                  </div>
-                  <FormField
-                    control={form.control}
-                    name="templateFile"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Reference Template</FormLabel>
-                        <Select onValueChange={field.onChange} defaultValue={field.value}>
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select a template..." />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {templates.map((template) => (
-                              <SelectItem key={template.value} value={template.value}>
-                                {template.label}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                </section>
+        <CardContent className="space-y-4 p-4 pt-3 sm:p-5 sm:pt-3">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-full max-w-xs space-y-1.5">
+              <label htmlFor="comparison-mode" className="text-xs font-medium text-foreground">
+                Comparison mode
+              </label>
+              <Select value={mode} onValueChange={(value) => changeMode(value as ComparisonMode)}>
+                <SelectTrigger id="comparison-mode" className="h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="file-template">File vs Template</SelectItem>
+                  <SelectItem value="file-file">File vs File</SelectItem>
+                  <SelectItem value="template-template">Template vs Template</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full max-w-xs space-y-1.5">
+              <label htmlFor="comparison-strategy" className="text-xs font-medium text-foreground">
+                Comparison strategy
+              </label>
+              <Select
+                value={strategy}
+                onValueChange={(value) => setStrategy(value as ComparisonStrategy)}
+              >
+                <SelectTrigger id="comparison-strategy" className="h-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="titan-job-aware">TITAN Job-Aware</SelectItem>
+                  <SelectItem value="full-json">Full JSON Structural</SelectItem>
+                  <SelectItem value="legacy-first-job">Legacy First Job Only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <p className="pb-2 text-[11px] text-muted-foreground">
+              Maximum input size: {MAX_JSON_FILE_BYTES / (1024 * 1024)} MB per file.
+            </p>
+          </div>
+
+          <div className="grid items-center gap-3 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+            <section className="min-w-0 space-y-3 rounded-lg border border-border/80 bg-background/35 p-3 sm:p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <FileUp aria-hidden="true" className="size-4 text-primary" />
+                Source
+                <Badge variant="secondary" className="text-[10px] normal-case">{source.kind}</Badge>
               </div>
-              <div className="flex justify-end border-t border-border pt-3">
-                <Button type="submit" size="lg" className="h-10 w-full sm:w-auto" disabled={isComparing}>
-                  {isComparing ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Comparing...
-                    </>
-                  ) : (
-                    <>
-                      <GitCompare className="mr-2 h-4 w-4" />
-                      Compare Files
-                    </>
-                  )}
+              <InputSelection
+                side="Source"
+                selection={source}
+                templates={templates}
+                onChange={updateSource}
+                onFileTooLarge={(fileName) => toast({
+                  title: 'File is too large',
+                  description: `"${fileName}" exceeds the ${MAX_JSON_FILE_BYTES / (1024 * 1024)} MB limit.`,
+                  variant: 'destructive',
+                })}
+              />
+            </section>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="mx-auto size-9 rotate-90 lg:rotate-0"
+              onClick={swapSides}
+              aria-label="Swap Source and Reference"
+              title="Swap Source and Reference"
+            >
+              <ArrowLeftRight className="size-4" />
+            </Button>
+
+            <section className="min-w-0 space-y-3 rounded-lg border border-border/80 bg-background/35 p-3 sm:p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <FileJson2 aria-hidden="true" className="size-4 text-primary" />
+                Reference
+                <Badge variant="secondary" className="text-[10px] normal-case">{reference.kind}</Badge>
+              </div>
+              <InputSelection
+                side="Reference"
+                selection={reference}
+                templates={templates}
+                onChange={updateReference}
+                onFileTooLarge={(fileName) => toast({
+                  title: 'File is too large',
+                  description: `"${fileName}" exceeds the ${MAX_JSON_FILE_BYTES / (1024 * 1024)} MB limit.`,
+                  variant: 'destructive',
+                })}
+              />
+            </section>
+          </div>
+
+          <div className="flex flex-col gap-3 border-t border-border pt-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+              <div className="flex min-w-[15rem] flex-1 items-center gap-2">
+                <Input
+                  value={ignoreInput}
+                  onChange={(event) => setIgnoreInput(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      addIgnoredPath();
+                    }
+                  }}
+                  placeholder="Exact path, e.g. $.Input[0].Url"
+                  aria-label="Exact JSON Path to ignore"
+                  className="h-9"
+                />
+                <Button type="button" variant="outline" size="sm" className="h-9" onClick={addIgnoredPath}>
+                  <Plus className="size-4" />
+                  Ignore path
                 </Button>
               </div>
-            </form>
-          </Form>
+              <label className="flex h-9 items-center gap-2 rounded-md border border-input px-2.5 text-xs text-foreground">
+                <input
+                  type="checkbox"
+                  checked={ignoreRulesEnabled}
+                  onChange={(event) => setIgnoreRulesEnabled(event.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                Apply ignore rules
+              </label>
+              <div className="flex max-w-full flex-wrap gap-1">
+                {ignoredPaths.map((path) => (
+                  <Badge key={path} variant="outline" className="max-w-full gap-1 font-mono text-[10px]">
+                    <span className="max-w-56 truncate" title={path}>{path}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ignore rule ${path}`}
+                      className="rounded-sm hover:text-destructive"
+                      onClick={() => setIgnoredPaths((current) => current.filter((entry) => entry !== path))}
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="lg"
+              className="h-10 w-full shrink-0 xl:w-auto"
+              onClick={() => void handleCompare()}
+              disabled={!canCompare}
+            >
+              {isComparing ? <Loader2 className="size-4 animate-spin" /> : <GitCompareArrows className="size-4" />}
+              {isComparing ? 'Comparing...' : 'Compare'}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
-      {!hasCompared && (
-        <div className="flex min-h-32 items-center justify-center rounded-lg border border-dashed border-border bg-card/30 px-5 py-7 text-center">
+      {!comparison && (
+        <div className="flex min-h-36 items-center justify-center rounded-lg border border-dashed border-border bg-card/30 px-5 py-7 text-center">
           <div className="max-w-md space-y-2">
-            <Files aria-hidden="true" className="mx-auto size-5 text-muted-foreground" />
+            <GitCompareArrows aria-hidden="true" className="mx-auto size-5 text-muted-foreground" />
             <h2 className="text-sm font-semibold">Ready to compare</h2>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Choose a source JSON file and a catalog template, then run the comparison to see its existing results here.
+              Select a comparison mode and both inputs. Results include matching and differing values.
             </p>
           </div>
         </div>
       )}
 
-      {hasCompared && differences.length === 0 && (
-        <div role="status" className="flex min-h-28 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-5 py-6 text-center">
-          <div className="space-y-1">
-            <h2 className="text-sm font-semibold">No differences found</h2>
-            <p className="text-xs text-muted-foreground">The two files are identical.</p>
-          </div>
+      {comparison && strategy === 'legacy-first-job' && !result && (
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+          Legacy First Job Only cannot compare an empty root array because it has no first Job.
         </div>
       )}
 
-      {hasCompared && differences.length > 0 && (
-        <section aria-live="polite" className="min-w-0 space-y-3">
-          <div className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-primary" />
-            <h2 className="text-sm font-semibold">Differences Found</h2>
+      {comparison && result && (
+        <>
+          {strategy === 'legacy-first-job' && (
+            <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              Legacy First Job Only compares only the first item when an input root is an array. Remaining array Jobs are not included.
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">Source:</span>
+            <span className="max-w-64 truncate" title={comparison.source.label}>{comparison.source.label}</span>
+            <span aria-hidden="true">→</span>
+            <span className="font-medium text-foreground">Reference:</span>
+            <span className="max-w-64 truncate" title={comparison.reference.label}>{comparison.reference.label}</span>
           </div>
-          <Card className="max-h-[calc(100svh-19rem)] min-h-48 min-w-0 overflow-auto border-border/80 bg-card/70">
-            <pre className="whitespace-pre-wrap break-words p-4 font-mono text-xs leading-5 text-foreground sm:p-5 sm:text-[13px]">
-              {differences.join('\n')}
-            </pre>
-          </Card>
-        </section>
+          {strategy === 'titan-job-aware' && result.jobOverview && (
+            <section className="space-y-3 rounded-lg border border-border/80 bg-card/40 p-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+                {[
+                  ['Source Jobs', result.jobOverview.totalSourceJobs],
+                  ['Reference Jobs', result.jobOverview.totalReferenceJobs],
+                  ['Paired Jobs', result.jobOverview.pairedJobs],
+                  ['Unmatched Source', result.jobOverview.unmatchedSourceJobs],
+                  ['Unmatched Reference', result.jobOverview.unmatchedReferenceJobs],
+                  ['Ambiguous Jobs', result.jobOverview.ambiguousJobs],
+                  ['Coverage', `${result.jobOverview.comparisonCoverage}%`],
+                ].map(([label, value]) => (
+                  <div key={String(label)} className="rounded-md border border-border/70 bg-background/50 px-2.5 py-2">
+                    <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
+                    <div className="mt-1 text-sm font-semibold tabular-nums text-foreground">{value}</div>
+                  </div>
+                ))}
+              </div>
+              {result.jobOverview.comparisonCoverage < 100 && (
+                <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                  Comparison coverage is incomplete. Resolve every ambiguous or unmatched Job before treating this as a complete comparison.
+                </p>
+              )}
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <Input
+                  type="number"
+                  min={1}
+                  max={sourceJobOptions.length}
+                  step={1}
+                  value={manualSourceIndex}
+                  onChange={(event) => setManualSourceIndex(event.target.value)}
+                  aria-label="Source Job number for manual mapping"
+                  placeholder={`Source Job number (1–${sourceJobOptions.length})`}
+                  className="h-9"
+                />
+                <Input
+                  type="number"
+                  min={1}
+                  max={referenceJobOptions.length}
+                  step={1}
+                  value={manualReferenceIndex}
+                  onChange={(event) => setManualReferenceIndex(event.target.value)}
+                  aria-label="Reference Job number for manual mapping"
+                  placeholder={`Reference Job number (1–${referenceJobOptions.length})`}
+                  className="h-9"
+                />
+                <Button type="button" variant="outline" className="h-9" onClick={addManualJobMapping}>
+                  Map Jobs
+                </Button>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Enter the Job numbers shown in the overview above; manual mapping may intentionally pair different identifiers.
+              </p>
+              {manualMappings.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {manualMappings.map((mapping) => (
+                    <Badge key={`${mapping.sourceIndex}:${mapping.referenceIndex}`} variant="outline" className="gap-1 text-[10px]">
+                      Manual: Source {mapping.sourceIndex + 1} ↔ Reference {mapping.referenceIndex + 1}
+                      <button
+                        type="button"
+                        aria-label={`Remove manual mapping Source ${mapping.sourceIndex + 1} and Reference ${mapping.referenceIndex + 1}`}
+                        className="rounded-sm hover:text-destructive"
+                        onClick={() => setManualMappings((current) => current.filter((entry) => entry !== mapping))}
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+          <ComparisonResults
+            result={result}
+            mode={comparison.mode}
+            strategy={strategy}
+            sourceLabel={comparison.source.label}
+            referenceLabel={comparison.reference.label}
+            ignoredPaths={ignoreRulesEnabled ? ignoredPaths : []}
+            onIgnorePath={ignoreResultPath}
+          />
+        </>
       )}
     </div>
   );

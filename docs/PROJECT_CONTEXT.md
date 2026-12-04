@@ -16,7 +16,7 @@ Tài liệu này được lập từ source, cấu hình, danh mục template v�
 - Có dependencies Firebase, Genkit và Google GenAI; tuy nhiên trong source được khảo sát, không thấy luồng UI nghiệp vụ gọi Genkit/Firebase. `src/ai/genkit.ts` khởi tạo model và `src/ai/dev.ts` hiện chỉ là entrypoint trống.
 - Package manager hiện thể hiện qua `package-lock.json`; scripts nằm trong `package.json`.
 
-Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `genkit:dev`, `genkit:watch`. Build chạy typecheck và lint; lint dùng preset Next.js Core Web Vitals. Golden Master/regression dùng fixture tổng hợp và chỉ lưu hash output.
+Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `test:templates`, `templates:sync`, `genkit:dev`, `genkit:watch`. Build chạy typecheck và lint; lint dùng preset Next.js Core Web Vitals. Business regression dùng fixtures synthetic; live template validation chạy riêng. Golden Master chỉ lưu hash output.
 
 ## Kiến trúc và cấu trúc thư mục
 
@@ -24,31 +24,36 @@ Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `
 |---|---|
 | `src/app/` | Route App Router, layout/sidebar và giao diện từng trang. |
 | `src/components/` | `configurator-form.tsx`, icon ứng dụng và các component UI dùng chung. |
-| `src/lib/actions.ts` | Server actions: liệt kê/đọc template và tạo JSON. |
+| `src/lib/actions.ts` | Server actions: lấy các template Configurator-compatible từ shared catalog và tạo JSON. |
+| `src/lib/template-catalog.ts` | Types, catalog parsing và bộ lọc lựa chọn template dùng chung. |
+| `scripts/template-catalog.mjs` | Discovery/validation, sync state, hash/revision và sinh runtime catalog. |
+| `config/template-catalog.settings.json` | Manual source cho Enabled, Display Name, Display Order và auto-enable policy. |
 | `src/lib/compare-actions.ts` | Server action đọc template, so sánh và định dạng khác biệt. |
 | `src/lib/definitions.ts` | Zod schema form và một số interface JSON Titan. |
 | `src/lib/ip-mapping-rules.json` | Quy tắc chuyển URL/IP và interface theo loại rule, site, codec/biến thể. |
 | `src/hooks/` | Hook toast và nhận biết kích thước màn hình. |
 | `src/ai/` | Cấu hình Genkit; chưa tham gia luồng người dùng chính. |
-| `public/templates/` | 18 JSON cấu hình cùng `index.json` dùng làm danh mục. JSON được phân phối như static assets. |
+| `public/templates/` | JSON cấu hình do chủ dự án sở hữu; `index.json` là generated catalog runtime. |
+| `config/template-catalog.state.json` | Generated sync state để nhận diện thay đổi file và revision. |
 | `docs/blueprint.md` | Blueprint cũ, tên Ateme Titan Configurator; chưa phản ánh đầy đủ mã hiện tại. |
 
-`src/app/page.tsx` hiển thị Overview Dashboard tại `/`. `AppShell` cung cấp Header, Sidebar, vùng làm việc và Status Bar dùng chung. Navigation registry đặt trong `src/lib/navigation.ts`; các module chưa triển khai chỉ hiển thị Coming Soon, không có route. Các route `/configurator`, `/compare`, `/audit`, `/ateme` được giữ nguyên; `/ateme` được gắn nhãn Legacy và có thể truy cập từ sidebar. `/settings` chỉ có tùy chọn theme hoạt động; `/about` phân biệt version ứng dụng và chuẩn template.
+`src/app/page.tsx` hiển thị Overview Dashboard tại `/`. `AppShell` cung cấp Header, Sidebar, vùng làm việc và Status Bar dùng chung. Navigation registry đặt trong `src/lib/navigation.ts`; các module chưa triển khai chỉ hiển thị Coming Soon, không có route. Các route `/configurator`, `/compare`, `/audit`, `/ateme` được giữ nguyên; `/ateme` được gắn nhãn Legacy và có thể truy cập từ sidebar. `/template-library` hiển thị shared catalog read-only. `/settings` chỉ có tùy chọn theme hoạt động; `/about` phân biệt version ứng dụng và chuẩn template.
 
 ## Luồng dữ liệu hiện tại
 
 1. Trình duyệt tải route Next.js; các trang tương tác và form là React Client Components.
-2. Configurator/Compare lấy tên template qua server action `getTemplateFileNames()`. Server action tạo URL từ request headers rồi fetch `/templates/index.json`.
+2. Script đồng bộ đọc settings và template files; `predev`/`prebuild` bảo đảm runtime `index.json` được tạo trước khi khởi động/build. Configurator, Compare và Ateme lấy lựa chọn từ cùng catalog; Configurator lọc thêm business compatibility.
 3. Configurator gửi lựa chọn form tới `generateJson()`. Server action fetch static JSON template, thay đổi bản sao trong bộ nhớ, serialize bằng `JSON.stringify(..., null, 2)` và trả chuỗi JSON cho trình duyệt tải xuống.
 4. Compare đọc file do người dùng chọn trong trình duyệt, gửi nội dung chuỗi và template đã chọn tới server action `compareFiles()`, nhận các dòng khác biệt.
 5. Audit Profile đọc file hoàn toàn ở trình duyệt, trích xuất profile vào bảng, lọc/sắp xếp và tạo CSV cục bộ.
-6. Trang `/ateme` tải template trực tiếp qua `fetch` phía trình duyệt, cho phép thử chỉnh sửa scalar fields rồi export.
+6. Trang `/ateme` tải template đã chọn trực tiếp qua `fetch` phía trình duyệt, cho phép thử chỉnh sửa scalar fields rồi export.
+7. Template Library đọc metadata `entries` từ runtime index để tìm kiếm, lọc, sắp xếp và xem chi tiết; không có khả năng ghi catalog/template.
 
 Không thấy database, API nghiệp vụ riêng, đăng nhập/ủy quyền hoặc lưu lịch sử cấu hình trong source hiện tại. Không nên giả định rằng file người dùng đưa lên đã được lưu ngoài trình duyệt/server action trong thời gian xử lý.
 
 ## Dữ liệu cấu hình thiết bị, codec, IP và PID
 
-- Danh mục có 18 template; gồm các nhóm HD, 4K và EPL, một số biến thể theo số audio/nhánh cấu hình. Mỗi template là JSON gốc của thiết bị và phải được bảo toàn ngoài đúng những field mà logic hiện tại chủ động thay đổi.
+- Danh mục được discovery động; khảo sát ban đầu ghi nhận các nhóm HD, 4K và EPL, một số biến thể theo số audio/nhánh cấu hình. Mỗi template là JSON gốc của thiết bị và phải được bảo toàn ngoài đúng những field mà logic hiện tại chủ động thay đổi.
 - JSON có metadata phiên bản/API và các cấu trúc `Device.Template`, `Tracks`, `FormatConfigurations`, `TSMuxer`, `Input`, `Outputs`, `State` cùng những nhánh khác. Số lượng profile/track khác nhau giữa các template.
 - PID/ProgramNumber đã có trong template ở các nhánh video/audio và MPEG-TS/muxer. Không thấy code hiện tại sinh, chuẩn hóa hay sửa PID. Configurator sao chép chúng từ template; Compare có thể hiển thị thay đổi nếu PID khác; Audit hiện không có cột PID.
 - Logic codec hiện tại suy ra `H264`/`H265` từ tên template/job khi áp dụng một số rule. Không thấy codec được thay đổi bởi Configurator.
@@ -63,6 +68,7 @@ Không thấy database, API nghiệp vụ riêng, đăng nhập/ủy quyền ho�
 - Configurator tạo/tải JSON từ template; giao diện nhóm lựa chọn site, loại IP/output, logo và tùy chọn cấu hình.
 - Compare JSON nhận file, chọn template và hiển thị diff; Audit Profile lọc/sắp xếp/resize bảng, tải CSV và xóa bảng.
 - Trang `/ateme` giữ editor/export legacy với giới hạn hiện có đối với JSON dạng array.
+- Template Library chỉ xem metadata catalog; chỉnh danh sách chính thức qua source settings, không phải website.
 - Checklist tiếp tục mở spreadsheet hiện hữu ở tab mới.
 
 JSON Template Standard V13 là nhãn metadata theo quy ước dự án; không được suy ra từ field API của từng thiết bị. Version ứng dụng được lấy từ `package.json`.

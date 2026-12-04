@@ -73,8 +73,16 @@ const auditItem: NavigationItem = {
   showOnDashboard: true,
 };
 
+const templateLibraryItem: NavigationItem = {
+  label: 'Template Library',
+  href: '/template-library',
+  kind: 'route',
+  icon: Library,
+  description: 'Browse the synchronized, read-only template catalog.',
+  showOnDashboard: true,
+};
+
 const plannedItems: NavigationItem[] = [
-  { label: 'Template Library', kind: 'planned', icon: Library },
   { label: 'Batch Configuration', kind: 'planned', icon: Layers },
   { label: 'Standard Profile Library', kind: 'planned', icon: Boxes },
   { label: 'Debug Package Analyzer', kind: 'planned', icon: FileSearch },
@@ -101,9 +109,9 @@ export const navigationSections: NavigationSection[] = [
       configuratorItem,
       compareItem,
       auditItem,
+      templateLibraryItem,
       plannedItems[0],
       plannedItems[1],
-      plannedItems[2],
       {
         label: 'Ateme Editor (Legacy)',
         href: '/ateme',
@@ -114,11 +122,11 @@ export const navigationSections: NavigationSection[] = [
   },
   {
     title: 'Diagnostics',
-    items: plannedItems.slice(3, 7),
+    items: plannedItems.slice(2, 6),
   },
   {
     title: 'Infrastructure',
-    items: plannedItems.slice(7, 11),
+    items: plannedItems.slice(6, 10),
   },
   {
     title: 'Operations',
@@ -129,7 +137,7 @@ export const navigationSections: NavigationSection[] = [
         kind: 'external',
         icon: ListChecks,
       },
-      ...plannedItems.slice(11),
+      ...plannedItems.slice(10),
     ],
   },
   {
@@ -151,6 +159,6 @@ export const navigationSections: NavigationSection[] = [
   },
 ];
 
-export const dashboardModules = [configuratorItem, compareItem, auditItem];
+export const dashboardModules = [configuratorItem, compareItem, auditItem, templateLibraryItem];
 
 export const comingSoonModules = plannedItems;
