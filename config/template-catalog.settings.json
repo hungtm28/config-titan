@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "autoEnableNewTemplates": false,
+  "templates": {
+    "4K_1Audio_Music.json": {
+      "enabled": true,
+      "displayName": "4K_1Audio_Music",
+      "displayOrder": 0
+    },
+    "4K_1audio.json": {
+      "enabled": true,
+      "displayName": "4K_1audio",
+      "displayOrder": 1
+    },
+    "4K_2audio.json": {
+      "enabled": true,
+      "displayName": "4K_2audio",
+      "displayOrder": 2
+    },
+    "4K_3Audio.json": {
+      "enabled": true,
+      "displayName": "4K_3Audio",
+      "displayOrder": 3
+    },
+    "EPL_4K_2audio.json": {
+      "enabled": true,
+      "displayName": "EPL_4K_2audio",
+      "displayOrder": 4
+    },
+    "EPL_4KA_1audio.json": {
+      "enabled": true,
+      "displayName": "EPL_4KA_1audio",
+      "displayOrder": 5
+    },
+    "EPL_4KA_2audio.json": {
+      "enabled": true,
+      "displayName": "EPL_4KA_2audio",
+      "displayOrder": 6
+    },
+    "EPL_4KA_3audio.json": {
+      "enabled": true,
+      "displayName": "EPL_4KA_3audio",
+      "displayOrder": 7
+    },
+    "EPL_4KB_1audio.json": {
+      "enabled": true,
+      "displayName": "EPL_4KB_1audio",
+      "displayOrder": 8
+    },
+    "EPL_4KB_2audio.json": {
+      "enabled": true,
+      "displayName": "EPL_4KB_2audio",
+      "displayOrder": 9
+    },
+    "EPL_4KB_3audio.json": {
+      "enabled": true,
+      "displayName": "EPL_4KB_3audio",
+      "displayOrder": 10
+    },
+    "EPL_HD_1audio.json": {
+      "enabled": true,
+      "displayName": "EPL_HD_1audio",
+      "displayOrder": 11
+    },
+    "EPL_HD_2audio.json": {
+      "enabled": true,
+      "displayName": "EPL_HD_2audio",
+      "displayOrder": 12
+    },
+    "EPL_HD_3audio.json": {
+      "enabled": true,
+      "displayName": "EPL_HD_3audio",
+      "displayOrder": 13
+    },
+    "HD_1audio_Music.json": {
+      "enabled": true,
+      "displayName": "HD_1audio_Music",
+      "displayOrder": 14
+    },
+    "HD_1audio.json": {
+      "enabled": true,
+      "displayName": "HD_1audio",
+      "displayOrder": 15
+    },
+    "HD_2audio.json": {
+      "enabled": true,
+      "displayName": "HD_2audio",
+      "displayOrder": 16
+    },
+    "HD_3audio.json": {
+      "enabled": true,
+      "displayName": "HD_3audio",
+      "displayOrder": 17
+    }
+  }
+}

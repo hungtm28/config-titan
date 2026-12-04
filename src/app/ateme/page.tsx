@@ -6,6 +6,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PageHeader } from '@/components/page-header';
+import {
+  getAvailableTemplateEntries,
+  parseTemplateCatalog,
+  type TemplateCatalogEntry,
+} from '@/lib/template-catalog';
+import { useToast } from '@/hooks/use-toast';
 
 // Define the type for your template data
 type TemplateData = {
@@ -13,31 +19,58 @@ type TemplateData = {
 };
 
 export default function AtemeConfigurator() {
-  const [templates, setTemplates] = useState<string[]>([]);
+  const [templates, setTemplates] = useState<TemplateCatalogEntry[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
   const [templateData, setTemplateData] = useState<TemplateData | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const { toast } = useToast();
 
   // Fetch the list of templates on component mount
   useEffect(() => {
-    fetch('/templates/index.json')
-      .then((res) => res.json())
-      .then((data) => setTemplates(data.templates)); // Correctly access the templates array
-  }, []);
+    let active = true;
+    fetch('/templates/index.json', { cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Catalog request failed (${response.status}).`);
+        return response.json();
+      })
+      .then((data: unknown) => {
+        if (active) setTemplates(getAvailableTemplateEntries(parseTemplateCatalog(data)));
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          toast({
+            title: 'Template catalog unavailable',
+            description: error instanceof Error ? error.message : 'Unable to load the catalog.',
+            variant: 'destructive',
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   // Fetch the data for the selected template
   useEffect(() => {
     if (selectedTemplate) {
       setIsLoading(true);
-      fetch(`/templates/${selectedTemplate}`)
+      const templatePath = selectedTemplate.split('/').map(encodeURIComponent).join('/');
+      fetch(`/templates/${templatePath}`)
         .then((res) => res.json())
         .then((data) => {
           setTemplateData(data);
           setIsLoading(false);
         })
-        .catch(() => setIsLoading(false));
+        .catch((error: unknown) => {
+          setIsLoading(false);
+          toast({
+            title: 'Template could not be loaded',
+            description: error instanceof Error ? error.message : 'Unable to load the template.',
+            variant: 'destructive',
+          });
+        });
     }
-  }, [selectedTemplate]);
+  }, [selectedTemplate, toast]);
 
   // Handle changes to the form data
   const handleDataChange = (path: string, value: any) => {
@@ -128,8 +161,8 @@ export default function AtemeConfigurator() {
               </SelectTrigger>
               <SelectContent>
                 {templates.map((template) => (
-                  <SelectItem key={template} value={template}>
-                    {template}
+                  <SelectItem key={template.filename} value={template.filename}>
+                    {template.displayName}
                   </SelectItem>
                 ))}
               </SelectContent>

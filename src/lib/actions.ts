@@ -1,8 +1,11 @@
 'use server';
 
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { ConfiguratorValues, TitanJson } from './definitions';
 import { headers } from 'next/headers';
 import ipMappingRules from './ip-mapping-rules.json';
+import { getConfiguratorTemplateEntries, parseTemplateCatalog } from './template-catalog';
 
 // Helper to get base URL
 async function getBaseUrl() {
@@ -12,17 +15,14 @@ async function getBaseUrl() {
   return `${protocol}://${host}`;
 }
 
-export async function getTemplateFileNames(): Promise<string[]> {
-  try {
-    const baseUrl = await getBaseUrl();
-    const response = await fetch(`${baseUrl}/templates/index.json`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`Failed to fetch template index: ${response.statusText}`);
-    const data = await response.json();
-    return data.templates?.filter((t: string) => !t.toLowerCase().endsWith('index.json')) || [];
-  } catch (error) {
-    console.error('Error fetching template file names:', error);
-    return [];
-  }
+export async function getTemplateOptions(): Promise<Array<{ value: string; label: string }>> {
+  const catalogPath = path.join(process.cwd(), 'public', 'templates', 'index.json');
+  const catalogJson = JSON.parse(await readFile(catalogPath, 'utf8')) as unknown;
+  const catalog = parseTemplateCatalog(catalogJson);
+  return getConfiguratorTemplateEntries(catalog).map((entry) => ({
+    value: entry.filename,
+    label: entry.displayName,
+  }));
 }
 
 async function getTemplateContent(templateName: string): Promise<any> {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createRequire } from 'node:module';
-import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -237,19 +237,35 @@ async function compareWithFixture(templateName, fixture, userFileContent) {
   }
 }
 
-async function getCaseHashes() {
+async function getCaseHashes({ includeCatalogTemplates = true } = {}) {
   const index = JSON.parse(await readFile(path.join(templatesDirectory, 'index.json'), 'utf8'));
+  const baseline = JSON.parse(await readFile(goldenPath, 'utf8'));
+  const baselineTemplateNames = new Set(
+    Object.keys(baseline.cases)
+      .filter((key) => key.startsWith('catalog/'))
+      .map((key) => key.slice('catalog/'.length)),
+  );
+  const eligibleEntries = includeCatalogTemplates
+    ? index.entries.filter(
+        (entry) =>
+          entry.validationStatus === 'valid' &&
+          entry.configuratorCompatible &&
+          baselineTemplateNames.has(entry.filename),
+      )
+    : [];
   const hashes = {};
 
-  for (const templateName of index.templates) {
+  for (const entry of eligibleEntries) {
+    const templateName = entry.filename;
     const directoryEntries = await readdir(templatesDirectory);
-    const actualName = directoryEntries.find(
-      (entry) => entry.toLowerCase() === templateName.toLowerCase(),
-    );
+    const relativeParts = templateName.split('/');
+    const actualName = relativeParts.length === 1
+      ? directoryEntries.find((file) => file.toLowerCase() === templateName.toLowerCase())
+      : templateName;
     if (!actualName) throw new Error(`Missing template file for catalog entry: ${templateName}`);
 
     const rawTemplate = JSON.parse(
-      await readFile(path.join(templatesDirectory, actualName), 'utf8'),
+      await readFile(path.join(templatesDirectory, ...actualName.split('/')), 'utf8'),
     );
     const fixture = sanitizeTemplate(rawTemplate);
     const output = await generateWithFixture(
@@ -406,28 +422,74 @@ async function getCaseHashes() {
   return hashes;
 }
 
-test('JSON generation matches the sanitized Golden Master baseline', async () => {
-  const actual = await getCaseHashes();
-  const updateRequested = process.env.UPDATE_GENERATION_GOLDEN === '1';
-
-  if (updateRequested) {
-    const manifest = {
-      baselineCommit,
-      fixturePolicy: 'Template values sanitized in memory; mapping tests use TEST-NET synthetic rules; only output hashes are stored.',
-      cases: actual,
-    };
-    await mkdir(path.dirname(goldenPath), { recursive: true });
-    await writeFile(goldenPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
-    assert.ok(Object.keys(actual).length > 0);
-    return;
+async function listTemplateFiles(relativeDirectory = '') {
+  const entries = await readdir(path.join(templatesDirectory, relativeDirectory), {
+    withFileTypes: true,
+  });
+  const files = [];
+  for (const entry of entries) {
+    const relativePath = relativeDirectory
+      ? path.posix.join(relativeDirectory, entry.name)
+      : entry.name;
+    if (entry.isDirectory()) {
+      files.push(...await listTemplateFiles(relativePath));
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.json')) {
+      const basename = entry.name.toLowerCase();
+      if (
+        ['index.json', 'catalog.json', 'metadata.json', 'meta.json', 'schema.json'].includes(basename) ||
+        /\.(meta|metadata|schema)\.json$/i.test(basename) ||
+        /^catalog[._-].*\.json$/i.test(basename)
+      ) {
+        continue;
+      }
+      files.push(relativePath);
+    }
   }
+  return files;
+}
 
+test('Business: Golden Master matches its synthetic baseline', async () => {
+  const actual = await getCaseHashes({ includeCatalogTemplates: false });
   const expected = JSON.parse(await readFile(goldenPath, 'utf8'));
+  const expectedBusinessCases = Object.fromEntries(
+    Object.entries(expected.cases).filter(([key]) => !key.startsWith('catalog/')),
+  );
   assert.equal(expected.baselineCommit, baselineCommit);
-  assert.deepEqual(actual, expected.cases);
+  assert.deepEqual(actual, expectedBusinessCases);
 });
 
-test('mapping rule catalog retains its existing rule groups', async () => {
+test('Live template: Golden Master matches supported template outputs', async () => {
+  const hashes = await getCaseHashes();
+  const actual = Object.fromEntries(
+    Object.entries(hashes).filter(([key]) => key.startsWith('catalog/')),
+  );
+  const expected = JSON.parse(await readFile(goldenPath, 'utf8'));
+  const catalog = JSON.parse(await readFile(path.join(templatesDirectory, 'index.json'), 'utf8'));
+  const supportedCurrentTemplates = new Set(
+    catalog.entries
+      .filter(
+        (entry) =>
+          entry.validationStatus === 'valid' &&
+          entry.configuratorCompatible,
+      )
+      .map((entry) => entry.filename),
+  );
+  const comparableExpectedCases = Object.fromEntries(
+    Object.entries(expected.cases).filter(([key]) => {
+      if (!key.startsWith('catalog/')) return true;
+      return supportedCurrentTemplates.has(key.slice('catalog/'.length));
+    }),
+  );
+  assert.equal(expected.baselineCommit, baselineCommit);
+  assert.deepEqual(
+    actual,
+    Object.fromEntries(
+      Object.entries(comparableExpectedCases).filter(([key]) => key.startsWith('catalog/')),
+    ),
+  );
+});
+
+test('Business: mapping rule catalog retains its existing rule groups', async () => {
   const productionRules = JSON.parse(
     await readFile(path.join(root, 'src', 'lib', 'ip-mapping-rules.json'), 'utf8'),
   );
@@ -441,7 +503,7 @@ test('mapping rule catalog retains its existing rule groups', async () => {
   }
 });
 
-test('Compare JSON reports unchanged and nested updated values', async () => {
+test('Business: Compare JSON reports unchanged and nested updated values', async () => {
   const templateName = 'HD_1audio.json';
   const fixture = makeSyntheticTemplate('Synthetic_H264', [`udp://${testIp}.10:30120`]);
   const originalContent = JSON.stringify(fixture);
@@ -460,26 +522,37 @@ test('Compare JSON reports unchanged and nested updated values', async () => {
   assert.ok(changes.some((line) => line.includes('"Synthetic_H264_Updated"')));
 });
 
-test('all catalog entries exactly match existing template filenames', async () => {
+test('Live template: catalog matches discovered files and parses as JSON', async () => {
   const index = JSON.parse(await readFile(path.join(templatesDirectory, 'index.json'), 'utf8'));
-  const files = await readdir(templatesDirectory);
-  for (const templateName of index.templates) {
-    assert.ok(files.includes(templateName), `Catalog filename mismatch: ${templateName}`);
+  const templateFiles = await listTemplateFiles();
+  assert.deepEqual(
+    index.entries.map((entry) => entry.filename).sort(),
+    templateFiles.sort(),
+  );
+  for (const template of index.entries) {
+    const templateName = template.filename;
     assert.doesNotThrow(
-      () => JSON.parse(require('node:fs').readFileSync(path.join(templatesDirectory, templateName), 'utf8')),
+      () => JSON.parse(require('node:fs').readFileSync(path.join(templatesDirectory, ...templateName.split('/')), 'utf8')),
       `Invalid template JSON: ${templateName}`,
     );
   }
-  assert.equal(index.templates.length, 18);
+  assert.deepEqual(
+    index.templates,
+    index.entries
+      .filter((entry) => entry.enabled && entry.validationStatus === 'valid')
+      .sort((left, right) => left.displayOrder - right.displayOrder || left.filename.localeCompare(right.filename))
+      .map((entry) => entry.filename),
+  );
 });
 
-test('current App Router pages remain present', async () => {
+test('Business: current App Router pages remain present', async () => {
   const currentRoutes = [
     'page.tsx',
     'configurator/page.tsx',
     'compare/page.tsx',
     'audit/page.tsx',
     'ateme/page.tsx',
+    'template-library/page.tsx',
   ];
   for (const routeFile of currentRoutes) {
     await readFile(path.join(root, 'src', 'app', routeFile), 'utf8');

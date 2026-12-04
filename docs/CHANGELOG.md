@@ -1,5 +1,38 @@
 # Nhật ký thay đổi và baseline
 
+## 2026-12-04 — Phase 4A.2 Dynamic Template Catalog (App v0.3.0)
+
+- Bổ sung `npm.cmd run templates:sync`, chạy tự động trước dev/build; phát hiện file mới, thay đổi, rename, delete và validation errors mà không ghi/sửa template.
+- Giữ danh sách legacy `templates` trong `public/templates/index.json`, bổ sung metadata entries và tập riêng cho Configurator; thêm owner-managed settings và hash/revision state.
+- Kích hoạt `/template-library` read-only với tìm kiếm, lọc, sắp xếp và xem chi tiết; không có API/Server Action/localStorage ghi catalog.
+- Configurator, Advanced Compare và Ateme lấy lựa chọn từ cùng catalog; Configurator chỉ nhận template Enabled, hợp lệ và tương thích.
+- Cập nhật [TEMPLATE_MANAGEMENT_GUIDE.md](TEMPLATE_MANAGEMENT_GUIDE.md), [AGENTS.md](../AGENTS.md) và tài liệu context/kiểm thử.
+- Tách business regression dùng fixture synthetic khỏi live template/catalog validation. Template additions, overwrites, renames và deletions không tự làm thay đổi business Golden Master.
+- Chủ dự án xác nhận hai thay đổi template có sẵn là chủ đích. Mismatch duy nhất của Golden Master là output case `EPL_4KA_2audio.json`; chỉ hash case đó được cập nhật, 39 case còn lại giữ nguyên. Không sửa nội dung template trong final validation.
+- Final validation: regression 32/32, live template validation 3/3, Golden Master 40/40; catalog sync, typecheck, lint và build PASS. Dependencies và App Version không đổi.
+- Browser acceptance: Template Library search/details và selection list ở Configurator/Compare hoạt động; không có control ghi catalog.
+- Không commit, push hoặc deploy.
+
+## Phase 4A.1 — Multi-Job JSON Comparison (App v0.3.0)
+
+- Khắc phục root cause File vs Template trước đây chỉ so sánh item đầu root array; bổ sung strategy selector TITAN Job-Aware (mặc định), Full JSON Structural và Legacy First Job Only có cảnh báo.
+- Thêm nhận diện root object/array Jobs, ghép theo định danh Name/Device.Template.Name với chuẩn hóa codec H264/AVC và H265/HEVC; index/codec đơn lẻ không dùng làm khóa ghép. Ambiguous Jobs cần mapping thủ công, unmatched vẫn xuất hiện và giữ coverage dưới 100%.
+- Thêm Job overview, thống kê theo cặp, filter theo Job/codec/unmatched và Source/Reference JSON Path gốc khi index khác nhau.
+- CSV/JSON export chứa tất cả rows của các cặp và trạng thái Job chưa ghép, không bị rút gọn theo filter/pagination. Ignore rules không tác động coverage.
+- Regression dùng dữ liệu synthetic và kiểm tra catalog 18/18 (10 template có hai Job, 8 có một Job). Golden Master không cập nhật.
+- Bảo toàn thay đổi người dùng có sẵn tại `EPL_4KA_2audio.json` và `EPL_4KB_2audio.json`; không sửa template, Configurator, Audit, IP Mapping, dependencies, App Version hoặc JSON Template V13.
+- Không commit, push hoặc deploy.
+
+## Phase 4A — Advanced JSON Compare (App v0.3.0)
+
+- Bổ sung File vs Template, File vs File và Template vs Template; hoán đổi được hai phía Source/Reference.
+- Thêm structured JSON diff với JSON Path, parameter, hai giá trị, loại khác biệt và kiểu giá trị; key order không ảnh hưởng, array order được giữ.
+- Thêm exact-path ignore, summary không đếm trùng, search/filter, Table/JSON Path view, sorting, resize, pagination, copy/expand và CSV/JSON report export.
+- File upload được parse/so sánh trên browser, giới hạn mỗi file 10 MiB, 200,000 values và độ sâu 128. File/template nguồn không bị sửa.
+- File vs Template giữ legacy first-root-array-item behavior; `compareFiles()` Server Action cũ được giữ nguyên và tiếp tục có regression coverage.
+- Không đổi Configurator, Audit, Ateme, IP Mapping, JSON Template V13, dependency hoặc App Version. Security & Access Control vẫn Deferred; không triển khai auth/template migration/dependency remediation.
+- Validation sau hoàn tất được ghi tại [ADVANCED_COMPARE_REPORT.md](ADVANCED_COMPARE_REPORT.md); Golden Master và catalog giữ nguyên.
+
 ## 2026-12-04 — Phase 3 UI Polish & Acceptance (App v0.3.0)
 
 - Tinh chỉnh Sidebar theo nhóm, Dashboard registry cards, Configurator Summary/progress, Compare empty/result state và Audit table density/scroll/resize; giảm Card lồng nhau trong Ateme Editor.

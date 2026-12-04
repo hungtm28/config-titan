@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 
 import { ConfiguratorSchema, type ConfiguratorValues } from '@/lib/definitions';
-import { generateJson, getTemplateFileNames } from '@/lib/actions';
+import { generateJson, getTemplateOptions } from '@/lib/actions';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -91,6 +91,7 @@ export function ConfiguratorForm() {
   const [isGenerating, setIsGenerating] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
   const [templates, setTemplates] = React.useState<{value: string, label: string}[]>([]);
+  const [isLoadingTemplates, setIsLoadingTemplates] = React.useState(true);
   const [currentIpList, setCurrentIpList] = React.useState<{value: string, label: string}[]>([]);
   const { toast } = useToast();
 
@@ -127,16 +128,28 @@ export function ConfiguratorForm() {
   }, [ipType, form]);
 
   React.useEffect(() => {
+    let active = true;
     async function fetchTemplates() {
-      const templateNames = await getTemplateFileNames();
-      const formattedTemplates = templateNames.map(name => ({
-        value: name,
-        label: name.replace('.JSON', ''),
-      }));
-      setTemplates(formattedTemplates);
+      try {
+        const options = await getTemplateOptions();
+        if (active) setTemplates(options);
+      } catch (error) {
+        if (active) {
+          toast({
+            title: 'Template catalog unavailable',
+            description: error instanceof Error ? error.message : 'Unable to load the catalog.',
+            variant: 'destructive',
+          });
+        }
+      } finally {
+        if (active) setIsLoadingTemplates(false);
+      }
     }
-    fetchTemplates();
-  }, []);
+    void fetchTemplates();
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   React.useEffect(() => {
     let timer: NodeJS.Timeout;
@@ -213,9 +226,19 @@ a.click();
                     <FileJson aria-hidden="true" className="size-4" />
                     Template <span aria-label="Required" className="text-primary">*</span>
                   </FormLabel>
-                  <Select onValueChange={field.onChange} defaultValue={field.value}>
+                  <Select onValueChange={field.onChange} defaultValue={field.value} disabled={isLoadingTemplates || templates.length === 0}>
                     <FormControl>
-                      <SelectTrigger><SelectValue placeholder="Select a template..." /></SelectTrigger>
+                      <SelectTrigger>
+                        <SelectValue
+                          placeholder={
+                            isLoadingTemplates
+                              ? 'Loading templates...'
+                              : templates.length
+                                ? 'Select a template...'
+                                : 'No available templates'
+                          }
+                        />
+                      </SelectTrigger>
                     </FormControl>
                     <SelectContent>
                       {templates.map((template) => (

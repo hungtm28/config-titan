@@ -6,7 +6,11 @@
 
 - **Phase 3 – UI Foundation: hoàn tất.** App Shell, sidebar/navigation registry, dashboard, Dark/Light/System, Settings/About và đồng bộ trình bày các route hiện có đã được đưa vào; App Version là v0.3.0.
 - Golden Master và business logic không đổi; các module tương lai trong sidebar/dashboard vẫn chỉ là Coming Soon.
-- **Phase 3.1 và Phase 4 chưa bắt đầu.** Các hạng mục bên dưới vẫn là đề xuất, cần chủ dự án duyệt trước khi triển khai.
+- **Phase 3.1 – Security & Access Control: Deferred theo quyết định người dùng.** Giữ nguyên tài liệu khảo sát; chưa triển khai authentication/authorization, chưa di chuyển template và chưa remediation dependencies.
+- **Phase 4A – Advanced JSON Compare: đã triển khai trên App v0.3.0.** Bản Phase 4A ban đầu giữ legacy first-array-item trong File vs Template; Phase 4A.1 bên dưới đã thay mặc định bằng Job-Aware và vẫn cung cấp lựa chọn Legacy có cảnh báo. Validation được ghi tại [ADVANCED_COMPARE_REPORT.md](ADVANCED_COMPARE_REPORT.md).
+- **Phase 4A.1 – Multi-Job JSON Comparison: triển khai và browser acceptance hoàn tất.** TITAN Job-Aware mặc định, Full JSON Structural và Legacy First Job Only; ambiguous/manual mapping, coverage và export giữ trạng thái Job chưa xử lý. Baseline sau đó được cập nhật duy nhất cho vector live-template đã thay đổi có xác nhận của chủ dự án; toàn bộ Golden Master hiện đạt 40/40.
+- **Phase 4A.2 – Dynamic Template Catalog & read-only Library: hoàn tất final validation trên App v0.3.0.** Owner-managed settings, generated catalog, shared selections và trang chỉ đọc đã được kiểm tra; business regression tách khỏi live template validation, không hardcode số lượng template. Chi tiết ở [ADVANCED_COMPARE_REPORT.md](ADVANCED_COMPARE_REPORT.md).
+- Các Phase 4 tiếp theo chưa bắt đầu. Những hạng mục bên dưới vẫn cần được duyệt trước khi triển khai.
 
 ## Nguyên tắc sắp xếp
 
@@ -46,7 +50,7 @@
 
 ## Giai đoạn 3 — hoàn thiện module read-only
 
-- Chuẩn hóa Compare (array/multi-job, array order policy, report output) sau khi behavior được phê duyệt.
+- Advanced Compare Phase 4A đã triển khai structured diff, array order policy, ignore paths và report export; mở rộng thêm chỉ sau khi có acceptance criteria riêng.
 - Nâng Audit Profile thành adapter/schema rõ ràng; quyết định nhu cầu audit PID và nhiều track.
 - Đồng nhất import/export utilities nhưng vẫn giữ xử lý cục bộ khi phù hợp.
 - Đưa `/ateme` vào danh sách: sửa theo schema array-aware hoặc loại bỏ sau khi xác nhận không còn người dùng; không tự xóa chức năng.
@@ -74,6 +78,6 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 
 ## Không nằm trong giai đoạn hiện tại
 
-- Không triển khai bất kỳ module tương lai nào.
+- Không triển khai Security & Access Control (đang Deferred) hoặc Phase 4B/module tương lai.
 - Không đổi business logic, template JSON, mapping, dependency, cấu trúc JSON output.
 - Không commit, push hoặc deploy.

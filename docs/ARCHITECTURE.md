@@ -9,7 +9,8 @@ Browser
   ├─ App Shell: Sidebar + Header + Status Bar + Theme Provider
   ├─ Dashboard: catalog count + project metadata + active/planned modules
   ├─ Configurator UI ── Server Actions ── public/templates + ip-mapping-rules.json
-  ├─ Compare UI ─────── Server Actions ── public/templates + deep-object-diff
+  ├─ Advanced Compare UI ── browser File API + public template fetch ── comparison engine
+  ├─ Template Library ──── generated catalog metadata (read-only)
   ├─ Audit UI ───────── xử lý JSON/CSV cục bộ trong trình duyệt
   └─ /ateme ─────────── fetch static templates, edit thử và export
 ```
@@ -18,7 +19,8 @@ Route chính:
 
 - `/` → Overview Dashboard.
 - `/configurator` → `ConfiguratorForm`, gọi `getTemplateFileNames()` và `generateJson()`.
-- `/compare` → upload file, gọi `compareFiles()`.
+- `/compare` → ba comparison modes; file inputs parse/diff ở browser, template inputs fetch từ catalog public.
+- `/template-library` → bảng metadata catalog chỉ đọc, có search/filter/sort/detail; không ghi settings hoặc template.
 - `/audit` → xử lý tại client, không dùng server action.
 - `/ateme` → trang editor cũ, được gắn nhãn Legacy và có link ở sidebar.
 - `/settings` → tùy chọn theme Dark/Light/System.
@@ -26,7 +28,49 @@ Route chính:
 
 `src/components/app-shell.tsx` ghép các thành phần dùng chung; `app-sidebar.tsx`, `app-header.tsx`, `app-status-bar.tsx` và `theme-provider.tsx` giữ phần trình bày/ưu tiên giao diện. `src/lib/navigation.ts` là registry điều hướng; mục Coming Soon không có `href`. Design tokens và media rules nằm trong `src/app/globals.css`. `src/lib/project-metadata.ts` lấy App Version từ package metadata và định nghĩa nhãn JSON Template Standard V13.
 
-`actions.ts` đang gánh đọc template, phân loại URL, chọn rule, đổi VLAN/interface, đặt tên, sửa logo và serialize. `compare-actions.ts` kết hợp đọc template, diff và format. `definitions.ts` chỉ mô tả một phần schema; phần lớn thao tác JSON dùng `any`. `public/templates` vừa là dữ liệu cấu hình gốc vừa là nguồn runtime.
+`actions.ts` đang gánh đọc template, phân loại URL, chọn rule, đổi VLAN/interface, đặt tên, sửa logo và serialize. `compare-actions.ts` giữ nguyên Server Action legacy và regression contract; route Compare hiện không gọi action này. `definitions.ts` chỉ mô tả một phần schema; phần lớn thao tác JSON dùng `any`. `public/templates` vừa là dữ liệu cấu hình gốc vừa là nguồn runtime.
+
+## 1.2 Shared Template Catalog
+
+```text
+public/templates/*.json ──(read-only scan)──┐
+config/template-catalog.settings.json ─────┼─ scripts/template-catalog.mjs
+config/template-catalog.state.json ─────────┘          │
+                                                       ├─ public/templates/index.json
+                                                       ├─ TITAN Configurator
+                                                       ├─ Advanced JSON Compare / Ateme
+                                                       └─ Template Library (read-only)
+```
+
+- `config/template-catalog.settings.json` là manual source cho Enabled, Display Name, Display Order và chính sách tự bật template mới. Chủ dự án chỉnh file qua source code; website không ghi file này.
+- `config/template-catalog.state.json` lưu SHA-256/revision để phát hiện overwrite, rename và delete. `public/templates/index.json` được sinh, vẫn giữ `templates: string[]` cho compatibility và bổ sung `entries` cùng `configuratorTemplates`.
+- `scripts/template-catalog.mjs` quét JSON đệ quy, bỏ qua index/metadata/schema, xác thực root object/array và từng TITAN Job, phát hiện codecs và tạo metadata; script không sửa nội dung template.
+- `templates` gồm template Enabled/hợp lệ; Configurator lọc thêm `configuratorCompatible`. Template Library hiển thị cả entry Disabled/Invalid để người phụ trách kiểm tra, nhưng chỉ đọc.
+- `predev` và `prebuild` gọi `templates:sync`; các danh sách selection dùng chung metadata sinh ra. Future modules nên dùng catalog adapter/helper, không tự dò thư mục hoặc tạo catalog riêng.
+- Template mới mặc định Disabled. File bị xóa không được sinh entry runtime; record settings/state cũ có thể giữ lại để bảo toàn lịch sử và thiết lập.
+- App shell không cung cấp API/Server Action ghi catalog. Không dùng localStorage để thay đổi trạng thái chính thức. Authentication vẫn Deferred; không triển khai quản trị web.
+
+## 1.1 Advanced Compare — ranh giới đã triển khai
+
+```text
+Compare page (selection, browser file read, template fetch)
+  ├─ comparison/json-utils.ts   parse limits, JSONPath/value helpers
+  ├─ comparison/diff-engine.ts  pure structured diff and summary
+  ├─ comparison/types.ts        typed JSON, strategy, job, row and report contracts
+  ├─ comparison/job-matching.ts identify, pair and account for TITAN Jobs
+  ├─ components/compare/        mode controls, result views and interactions
+  └─ comparison/export.ts       CSV/JSON report serialization
+```
+
+- User-uploaded files remain in browser memory; no upload API, Server Action or AI flow is used by this route.
+- Template JSON continues to load from existing public catalog paths; storage/access policy was not changed in Phase 4A.
+- Input mode (File vs Template, File vs File or Template vs Template) is independent of comparison strategy.
+- TITAN Job-Aware is the default strategy. It treats each root-array item as a Job and a root object as one Job, pairs only on unique normalized `Name` / `Device.Template.Name` identities, and reports ambiguous/unmatched entries without dropping them. AVC/H264 and HEVC/H265 tokens are normalized for fallback identity matching; codec or index alone never pairs Jobs. Manual mappings are supported.
+- Full JSON Structural compares the complete root including all array elements and preserves array order. Legacy First Job Only remains available with a visible warning.
+- Objects compare by key independent of insertion order; arrays compare by index. Ignore rules are exact JSON Paths and are applied per comparison.
+- Job-aware rows preserve separate original Source and Reference paths when paired Jobs have different root indices. Job coverage is based on paired Jobs, not text lines or row count; ignore rules do not change coverage.
+- Input bounds are 10 MiB per file, 200,000 JSON values and depth 128. Results are paginated in the UI; diff rows and exports remain in browser memory. Exports include all paired rows plus unmatched/ambiguous Job status, independent of visible filters.
+- Compare components/utilities do not import or modify Configurator generation, Audit extraction, IP mapping, templates or generated output.
 
 ## 2. Luồng dữ liệu/ranh giới tin cậy hiện tại
 
@@ -113,7 +157,7 @@ Tên trên là hướng tổ chức mục tiêu; không tạo sẵn thư mục/m
 | Trung bình | Danh sách lựa chọn IP và vị trí logo hardcode ở UI; `valueMap` có dữ liệu lặp giữa nhiều rule; một số nhánh áp dụng URL lặp cách thay placeholder | Dễ lệch giữa UI/rule; thay đổi mapping cần rà soát nhiều nơi. |
 | Trung bình | `getBaseUrl()` và tải template được lặp ở hai server-action files; helper đọc nested path được cài riêng ở Compare và Audit | Dễ drift behavior/error handling; nên hợp nhất sau khi có test characterization. |
 | Trung bình | JSON traversal dùng `any`; interface chỉ bao phủ một phần cấu trúc | Thiếu kiểm tra compile-time, lỗi template có thể thành output sai. |
-| Trung bình | Compare chỉ lấy phần tử đầu nếu JSON là array; so sánh mảng chưa có chính sách semantic/canonicalization | Kết quả không đại diện cho mọi job, có thể khó hiểu với cấu hình array. |
+| Đã khắc phục Phase 4A.1 | Compare trước đây cắt root array về phần tử đầu ở File vs Template; chưa có Job coverage/matching | Job-aware là mặc định, full structural giữ nguyên toàn cây, Legacy First Job Only có cảnh báo. Ambiguous/unmatched được giữ lại và chặn trạng thái coverage 100%. |
 | Trung bình | Audit ánh xạ profile theo index giữa muxer profile và output; CSV export từ `data` gốc | Có giả định về thứ tự; CSV không phản ánh sorting/filter hiện tại. |
 | Trung bình | UI Audit không có cột PID; logic hiện tại không kiểm tra tính hợp lệ PID | Audit Profile không phải PID validator. |
 | Trung bình | Editor `/ateme` không render phần tử object bên trong array; scalar đổi thành string | Không phù hợp với shape template hiện có; không nên coi là editor tổng quát tin cậy. |
