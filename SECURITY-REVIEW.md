@@ -1,34 +1,31 @@
-# Security Review — Release v0.4.0
+# Đánh giá bảo mật — Release v0.4.0
 
-## Summary
+## Tóm tắt
 
-This review covers the v0.4.0 release diff after dependency remediation. One actionable medium-severity CSV export issue remains unresolved. Public template distribution was reviewed and is an owner-accepted risk. No credentials, DRM keys, or private-unicast addresses were found in the release files.
+Đánh giá bao phủ diff phát hành v0.4.0 và các sửa lỗi đã được chấp thuận. Finding CSV formula injection được khắc phục trong candidate hiện tại bằng helper escape dùng chung và regression test. Phân phối template công khai là rủi ro đã được chủ dự án chấp thuận. Không tìm thấy credentials, DRM keys hoặc địa chỉ private-unicast trong release files.
 
 | # | Severity | File | Lines | Vulnerability | Confidence |
 |---|----------|------|-------|---------------|------------|
-| 1 | 🟡 MEDIUM | [src/lib/comparison/export.ts](./src/lib/comparison/export.ts) | 57, 107-108 | CSV export does not neutralize formula-leading text from untrusted JSON values; a spreadsheet may execute it when the exported file is opened. | 8/10 |
-| 2 | 🟠 HIGH | [public/templates/](./public/templates/) | N/A | Template JSON files are directly downloadable without authentication. The owner explicitly approved unauthenticated, link-based use and public template distribution; this is accepted exposure, not access control. | 10/10 |
-| 3 | 🟠 HIGH | [package-lock.json](./package-lock.json) | Varies | The production dependency graph reports 11 HIGH advisories. Review found no reachable HIGH-advisory code path in current app flows; the remaining dependency exposure is unresolved and some fixes require major-version changes. | 8/10 |
+| 1 | 🟡 MEDIUM | [src/lib/csv.ts](./src/lib/csv.ts) | 1-6 | CSV formula injection từ các giá trị không tin cậy, bao gồm ignored rows; đã neutralize chuỗi bắt đầu bằng ký tự công thức sau whitespace/control prefix và bổ sung regression test. | 8/10 |
+| 2 | 🟠 HIGH | [public/templates/](./public/templates/) | N/A | Template JSON tải trực tiếp không cần xác thực. Chủ dự án đã chấp thuận phân phối công khai cho mô hình truy cập bằng liên kết; đây là exposure được chấp nhận, không phải access control. | 10/10 |
+| 3 | 🟠 HIGH | [package-lock.json](./package-lock.json) | Varies | Production dependency graph báo 11 advisory HIGH. Review không tìm thấy đường đi HIGH reachable trong các luồng ứng dụng hiện tại; một số bản vá cần thay đổi major version. | 8/10 |
 
 ## Dependency audit
 
-After updating Next.js to `15.5.29` and running `npm audit fix` without `--force`, the audit reports:
+Sau khi cập nhật Next.js lên `15.5.29` và chạy `npm audit fix` không dùng `--force`:
 
 - Production graph: 0 CRITICAL, 11 HIGH, 63 MODERATE.
 - Full graph: 0 CRITICAL, 15 HIGH, 63 MODERATE.
 
-The security review found no reachable HIGH advisory path through the app's current routes/actions for the affected Firebase/Firestore, Genkit/Google Cloud, gRPC, OpenTelemetry, Zod, or PostCSS functionality. Reachability findings do not remove the need to plan safe dependency upgrades; major upgrades were not forced.
+Review không xác định được đường đi HIGH reachable qua routes/actions hiện tại cho các luồng Firebase/Firestore, Genkit/Google Cloud, gRPC, OpenTelemetry, Zod hoặc PostCSS. Kết quả reachability không loại bỏ nhu cầu lập kế hoạch nâng dependencies an toàn; không ép các major upgrade.
 
-## Remediated during this release
+## Đã khắc phục trong release candidate
 
-- Server Actions no longer derive the template-fetch origin from request `Host` or `X-Forwarded-Proto` headers. The shared fetcher validates filenames against the local catalog and uses a trusted server origin.
-- Regression coverage verifies host spoofing and path-traversal rejection.
-- The prior CRITICAL dependency findings were reduced to zero; the Golden Master and template files were not updated.
+- Server Actions không còn lấy template-fetch origin từ request `Host` hoặc `X-Forwarded-Proto`. Helper đối chiếu filename với local catalog và dùng server origin tin cậy.
+- Regression kiểm tra host spoofing và path traversal.
+- Compare JSON và Audit Profile dùng chung CSV cell escaping, neutralize formula-leading text có whitespace/control prefix; regression bao phủ ignored rows.
+- Các dependency finding CRITICAL trước đó đã giảm về 0; Golden Master và template files không bị cập nhật.
 
-## Accepted data exposure
+## Data exposure đã chấp thuận
 
-Templates remain static public assets. They contain multicast configuration values; exact values are intentionally omitted from this report. The owner approved public distribution for the requested link-access model. This does not establish authentication or restrict direct asset access.
-
-## Release status
-
-The Vercel project page for `headend-studio` showed no Production Deployment and requested Git connection. The production domain responded with a legacy configurator page. Production deployment, main-branch push, and release tagging were therefore not performed pending confirmation of the correct Vercel project/linkage.
+Templates vẫn là static public assets và chứa multicast configuration values; giá trị cụ thể được lược bỏ khỏi báo cáo. Chủ dự án đã chấp thuận public distribution cho mô hình truy cập bằng liên kết. Điều này không tạo authentication hoặc hạn chế truy cập trực tiếp tới assets.

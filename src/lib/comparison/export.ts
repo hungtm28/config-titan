@@ -1,5 +1,6 @@
 import { formatJsonValue } from './json-utils';
 import { summarizeComparisonRows } from './diff-engine';
+import { escapeCsvCell } from '../csv';
 import type {
   ComparisonReportMetadata,
   ComparisonRow,
@@ -80,7 +81,7 @@ export function createCsvDifferenceReport(
       ]);
     }
   }
-  return [headers, ...records].map((record) => record.map(escapeCsv).join(',')).join('\r\n');
+  return [headers, ...records].map((record) => record.map(escapeCsvCell).join(',')).join('\r\n');
 }
 
 export function createJsonDifferenceReport(
@@ -102,8 +103,4 @@ export function createJsonDifferenceReport(
     rows,
     ignoredRows,
   };
-}
-
-function escapeCsv(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
 }

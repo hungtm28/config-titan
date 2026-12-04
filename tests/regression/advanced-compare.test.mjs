@@ -214,6 +214,29 @@ test('Business: exports structured CSV and JSON reports', () => {
   assert.ok(Number.isFinite(Date.parse(report.metadata.generatedAt)));
 });
 
+test('Business: CSV export neutralizes formula-leading text with whitespace and control prefixes', () => {
+  const csv = createCsvDifferenceReport([], undefined, [], [{
+    id: 'formula-row',
+    path: '$.Name',
+    sourcePath: '$.Name',
+    referencePath: '$.Name',
+    parameterName: '\t@SUM(1,1)',
+    sourceJob: '\u0000=2+2',
+    sourcePresent: true,
+    sourceValue: 'safe',
+    referencePresent: true,
+    referenceValue: 'changed',
+    differenceType: 'Modified',
+    valueType: 'string',
+    jobIdentifier: ' =1+1',
+    ignoredByRule: ['$.Name'],
+  }]);
+
+  assert.ok(csv.includes(`"'\t@SUM(1,1)"`));
+  assert.ok(csv.includes(`"'\u0000=2+2"`));
+  assert.ok(csv.includes(`"' =1+1"`));
+});
+
 test('Business: File vs Template retains legacy first-root-array-item comparison semantics', () => {
   const source = selectLegacyArrayRoot([{ value: 1 }, { value: 2 }]);
   const reference = selectLegacyArrayRoot([{ value: 1 }, { value: 3 }]);

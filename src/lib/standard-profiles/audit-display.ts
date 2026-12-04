@@ -1,4 +1,5 @@
 import { extractStandardProfileJobs } from './extractor';
+import { escapeCsvCell } from '../csv';
 import type {
   MuxerProfileSnapshot,
   ProfileField,
@@ -55,17 +56,12 @@ export const AUDIT_DISPLAY_CSV_COLUMNS: Array<{
 
 type JsonRecord = Record<string, unknown>;
 
-function escapeCsv(value: string): string {
-  const safeValue = /^[\t\r\n ]*[=+\-@]/.test(value) ? `'${value}` : value;
-  return `"${safeValue.replace(/"/g, '""')}"`;
-}
-
 export function createAuditDisplayCsv(rows: AuditDisplayRow[]): string {
   const records = [
     AUDIT_DISPLAY_CSV_COLUMNS.map((column) => column.header),
     ...rows.map((row) => AUDIT_DISPLAY_CSV_COLUMNS.map((column) => String(row[column.key] ?? ''))),
   ];
-  return `\uFEFF${records.map((record) => record.map(escapeCsv).join(',')).join('\r\n')}`;
+  return `\uFEFF${records.map((record) => record.map(escapeCsvCell).join(',')).join('\r\n')}`;
 }
 
 function isRecord(value: unknown): value is JsonRecord {
