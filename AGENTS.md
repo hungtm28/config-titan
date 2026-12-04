@@ -6,9 +6,14 @@
 - Đọc [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/FEATURES.md](docs/FEATURES.md) và tài liệu chuyên đề liên quan trước khi sửa tính năng.
 - Repository kế thừa từ Titan Configurator; giữ nguyên chức năng hiện hữu và hợp đồng JSON thiết bị.
 - “JSON Template V13” là phiên bản template/định dạng cấu hình thiết bị, không phải phiên bản ứng dụng. Nhãn `V14` đang xuất hiện trên giao diện cũng không làm thay đổi nguyên tắc này.
-- App hiện tại là Headend Studio v0.4.0 — Configuration Intelligence; không đồng nhất version ứng dụng với JSON Template Standard V13.
+- App hiện tại là Headend Studio v0.5.0 — Configuration Intelligence; không đồng nhất version ứng dụng với JSON Template Standard V13.
 - UI Foundation dùng Dashboard `/`, App Shell, navigation registry và design tokens dùng chung. Route nghiệp vụ cũ `/configurator`, `/compare`, `/audit`, `/ateme` phải tiếp tục hoạt động.
 - Visibility module chính thức được cấu hình trong `moduleVisibility` tại `src/lib/navigation.ts`; Sidebar desktop/mobile và Dashboard phải dùng các danh sách navigation đã lọc từ nguồn này. Module `false` là Hidden/Inactive (không phải Deleted/Coming Soon); bật lại bằng cách đổi thành `true` trong source, không dùng website/localStorage.
+- Batch Configuration (`/batch`) là module hoạt động do chủ dự án phê duyệt (Phase 5A/5B), không còn là Coming Soon. Giao diện chỉ gồm Template, IP Type, IP Output (multi-select, bỏ trống = toàn bộ), Target Sites và Logo nâng cao; không có bảng nhập kiểu Excel, CSV import, Add/Duplicate Row, Bulk Edit hay Channel Name nếu chưa được duyệt. Batch phải tái sử dụng `generateJson()`, `src/lib/configurator-options.ts` (nguồn lựa chọn và tên file dùng chung với Configurator, không tạo danh sách thứ hai) và Batch Engine ở `src/lib/batch/`; không sao chép logic sinh cấu hình.
+- IP Mapping chỉ được đọc ở server (`src/lib/batch-actions.ts`, `src/lib/actions.ts`); không import `ip-mapping-rules.json` hay `server-template.ts` vào client component. Thiếu mapping là Error, không sinh JSON, không suy diễn; multicast trùng chỉ là Warning. Giữ giới hạn 50 row/logical batch, 5 row/request, concurrency mặc định 3 (tối đa 4) và output budget 2,5 MB/request; ZIP dùng writer nội bộ, không thêm dependency.
+- Mô hình repository: `origin` là repository phát triển/kiểm thử `hungtm28/headend-studio`; `legacy` là repository production `hungtm28/config-titan`. Domain `headend-studio.vercel.app` dùng kiểm thử, `config-titan.vercel.app` là production.
+- Khi phát hành sang `legacy`, fetch và kiểm tra ancestry trước; tạo backup branch cho `legacy/main`, giữ nguyên cả hai lịch sử bằng merge không force-push, và dừng báo chủ dự án nếu conflict trước khi giải quyết. Chỉ thực hiện hướng giải quyết conflict đã được chủ dự án chấp thuận; kiểm tra build/test và deployment thật trước khi xác nhận release.
+- Không sao chép hoặc ghi log giá trị environment secret giữa hai project. Xác minh cấu hình Vercel qua project tương ứng; không suy luận deployment thành công chỉ từ việc push Git.
 
 ## Quy tắc bắt buộc
 

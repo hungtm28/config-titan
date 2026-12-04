@@ -1,6 +1,6 @@
 {
   "name": "nextn",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "scripts": {
     "predev": "npm run templates:sync",
@@ -12,7 +12,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:regression": "node --import tsx --test --test-name-pattern=\"^Business:\" tests/regression",
-    "test:templates": "node --import tsx --test --test-name-pattern=\"^Live template:\" tests/regression/advanced-compare.test.mjs tests/regression/generation-golden.test.mjs tests/regression/standard-profile-library.test.mjs tests/regression/smart-audit.test.mjs",
+    "test:templates": "node --import tsx --test --test-name-pattern=\"^Live template:\" tests/regression/advanced-compare.test.mjs tests/regression/batch-automatic.test.mjs tests/regression/batch-configuration.test.mjs tests/regression/generation-golden.test.mjs tests/regression/standard-profile-library.test.mjs tests/regression/smart-audit.test.mjs",
     "typecheck": "tsc --noEmit",
     "templates:sync": "node scripts/sync-templates.mjs"
   },

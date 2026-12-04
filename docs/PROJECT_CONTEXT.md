@@ -2,13 +2,25 @@
 
 ## Mục đích và phạm vi khảo sát
 
-Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. Release hiện tại là **v0.4.0 — Configuration Intelligence**. Các module hiển thị gồm Dashboard, TITAN Configurator, Compare JSON, Audit Profile, Checklist, Settings và About. Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi điều hướng nhưng routes và source vẫn được giữ; JSON Template Standard vẫn là V13.
+Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. Source release candidate là **v0.5.0 — Configuration Intelligence**. Các module hiển thị gồm Dashboard, TITAN Configurator, Batch Configuration, Compare JSON, Audit Profile, Checklist, Settings và About. Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi điều hướng nhưng routes và source vẫn được giữ; JSON Template Standard vẫn là V13.
 
 Tài liệu này được lập từ source, cấu hình, danh mục template và lịch sử Git sẵn có tại thời điểm khảo sát. Không thực hiện thay đổi source nghiệp vụ, JSON template, mapping hay dependencies. Nội dung không sao chép địa chỉ mạng, VLAN, URL vận hành hoặc credential.
 
+## Mô hình repository và deployment
+
+- `origin` trỏ tới `hungtm28/headend-studio`, repository chuẩn cho phát triển và website kiểm thử `headend-studio.vercel.app`.
+- `legacy` trỏ tới `hungtm28/config-titan`, repository được dùng cho Production `config-titan.vercel.app`. Hai repository có chung lịch sử trước khi phân nhánh; khi đồng bộ phải giữ cả hai ancestry và không force-push.
+- Chủ dự án đã nghiệm thu Phase 5A/5B và phê duyệt phát hành trực tiếp v0.5.0. Kết quả kiểm thử trước release: regression 91/91, template validation 9/9, typecheck, lint và build PASS. Trạng thái deployment v0.5.0 cần được xác nhận riêng trên Vercel.
+- Trước lần tích hợp v0.4.0, `config-titan/main` được backup tại `backup/main-before-headend-studio-v0.4.0-2026-12-04`. Merge commit `5a21d13` có parent legacy `6120b89` và Headend Studio `ae23a4c`; không thay đổi nội dung template, và tree templates khớp với release đã kiểm thử.
+- Candidate tích hợp đạt templates:sync, typecheck, lint, regression 64/64, live-template tests 5/5 và production build. Chủ dự án xác nhận các trường `Password` trong template là placeholder không bí mật; giá trị không được ghi vào tài liệu.
+- Vercel Dashboard xác nhận project `config-titan` đã có Production Deployment Ready trên branch `main`, repository `hungtm28/config-titan`, commit `5a21d13` và domain `config-titan.vercel.app`. Production hiển thị Headend Studio v0.4.0 / JSON Template Standard V13.
+- Smoke test trực tiếp xác nhận Dashboard, Configurator JSON generation, Compare JSON File vs File, wildcard ignore trên root array/multi-Job/nested output arrays, Ignore From Result, Audit Profile multi-Job extraction với fixture tổng hợp (4 variant rows, H264/H265; Export CSV khả dụng), cùng desktop/mobile navigation. Ignore preset chỉ áp dụng cho đường dẫn đã chọn; hai `Meta.Url` ngoài pattern tiếp tục được báo sai lệch. Không sử dụng file cấu hình thực tế trong smoke test.
+- Checklist được xác nhận là liên kết Google Sheets hiển thị trong desktop/mobile navigation; quyền truy cập nội dung bên ngoài chưa được kiểm tra. Configurator hiển thị success toast và gọi blob download, nhưng browser harness không xác nhận file đã lưu hoàn tất.
+- Luồng template fetch production dùng biến hệ thống Vercel `VERCEL_PROJECT_PRODUCTION_URL`; Configurator generation thành công trên Production xác nhận runtime fetch hoạt động. Trang Environment Variables trong Dashboard không tải được nội dung, do đó chưa xác minh toàn bộ cấu hình project; không có giá trị environment secret nào được sao chép hoặc ghi log.
+
 ## Công nghệ và dependencies chính
 
-- **Next.js 15.5.9**, App Router; **React 19**, TypeScript 5.
+- **Next.js 15.5.29**, App Router; **React 19**, TypeScript 5.
 - Styling: Tailwind CSS 3, Radix UI và các component theo phong cách shadcn/ui; icon Lucide.
 - Form/validation: React Hook Form, Zod, `@hookform/resolvers`.
 - Bảng Audit: TanStack React Table.
@@ -68,6 +80,7 @@ Không thấy database, API nghiệp vụ riêng, đăng nhập/ủy quyền ho�
 - App Shell có Sidebar thu gọn/mở rộng, active state theo route, tooltips khi thu gọn, menu responsive và trạng thái sidebar được ghi nhớ.
 - Dark/Light/System theme được lưu theo lựa chọn; mặc định Dark. System đồng bộ với tùy chọn hệ điều hành.
 - Configurator tạo/tải JSON từ template; giao diện nhóm lựa chọn site, loại IP/output, logo và tùy chọn cấu hình.
+- Batch Configuration tạo các tổ hợp Template, IP Type, IP Output và Site bằng generation engine hiện có; tải ZIP theo site và hỗ trợ retry tổ hợp lỗi.
 - Compare JSON mặc định Full JSON Structural, có Job-Aware nâng cao, token-based wildcard Ignore Rules, Job overview và report export. Audit Profile là extraction-only, giữ legacy summary columns/CSV; Smart Audit comparison engines vẫn có nhưng UI Current Template/Saved Standard tạm hoãn.
 - `/ateme`, Template Library và Standard Profile Library là Hidden/Inactive khỏi điều hướng; route và logic được giữ. Catalog discovery/settings/revision tracking, extraction/repository/IndexedDB và Ateme legacy editor không bị xóa.
 - Standard Profile snapshots có thể được quản lý cục bộ nếu module được bật lại; content hash/revision dùng drift state, snapshot không tự ghi đè và Missing/Unknown không bị suy diễn.

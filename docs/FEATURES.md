@@ -8,6 +8,8 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 |---|---|---|
 | Overview Dashboard | `src/app/page.tsx` | Trang `/` hiển thị app metadata, catalog count, quick actions, module hiện hoạt và danh sách dự kiến; không giả lập telemetry. |
 | TITAN Configurator | `src/app/configurator/`, `src/components/configurator-form.tsx`, `src/lib/actions.ts` | Chọn template/site/loại IP/output/logo/vị trí; tạo và tải JSON. UI được nhóm lại, logic generation giữ nguyên. |
+| Batch Configuration Engine — Phase 5A | `src/lib/batch/`, `src/lib/batch-actions.ts` | Engine/validation/export cho nhiều row Configurator; gọi lại `generateJson()`; được giao diện Phase 5B sử dụng. Xem [BATCH_CONFIGURATION_REPORT.md](BATCH_CONFIGURATION_REPORT.md). |
+| Batch Configuration — Phase 5B | `/batch`, `src/components/batch-configuration.tsx`, `src/lib/batch/`, `src/lib/configurator-options.ts` | Chọn Template, IP Type, IP Output (multi-select, mặc định toàn bộ) và Target Sites (HN + HCM / HN Only / HCM Only); tự sinh mọi tổ hợp, hiển thị Generation Summary và Preview File List, tải ZIP `HN/`, `HCM/` kèm `batch-summary.csv/json`, retry tổ hợp lỗi. Có tùy chọn Logo trong Advanced Options. |
 | Advanced JSON Compare | `src/app/compare/`, `src/components/compare/`, `src/lib/comparison/` | File vs Template, File vs File và Template vs Template; structured diff, exact-path ignore, lọc/tìm kiếm, bảng/JSON Path view, CSV/JSON report export. File được xử lý trong browser. |
 | Template Library — Hidden/Inactive | `/template-library`, `src/components/template-library-table.tsx` | Route và giao diện read-only được giữ nguyên nhưng không có entry Sidebar/Dashboard; Shared Template Catalog và dynamic discovery vẫn hoạt động. |
 | Standard Profile Library — Hidden/Inactive | `/standard-profile-library`, `src/components/standard-profile-library.tsx`, `src/lib/standard-profiles/` | Route, extraction, repository và IndexedDB snapshot cá nhân được giữ nguyên nhưng module không được liệt kê trong giao diện điều hướng. |
@@ -16,7 +18,7 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 | Checklist | `src/lib/navigation.ts` | Mở spreadsheet hiện hữu trong tab mới; nội dung tạo checklist không nằm trong ứng dụng; hiện vẫn hiển thị. |
 | App Shell / Navigation | `src/components/app-shell.tsx`, `src/components/app-sidebar.tsx`, `src/components/app-header.tsx`, `src/lib/navigation.ts` | Sidebar theo nhóm, active route, collapse/tooltip, header theo ngữ cảnh, responsive navigation; visibility được lọc tập trung; Coming Soon chỉ dành cho planned modules. |
 | Theme | `src/components/theme-provider.tsx`, `src/app/globals.css`, `/settings` | Hỗ trợ Dark/Light/System, Dark mặc định, lưu lựa chọn bằng cookie và đồng bộ System với OS. |
-| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.4.0 lấy từ package metadata; release name là Configuration Intelligence; Template Standard V13 là metadata riêng. |
+| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.5.0 lấy từ package metadata; release name là Configuration Intelligence; Template Standard V13 là metadata riêng. |
 | Toast | `src/hooks/use-toast.ts`, UI toast | Thông báo thành công/lỗi; chỉ giữ tối đa một toast trong state. |
 | Genkit dev entrypoint | `src/ai/` | Cấu hình plugin Google GenAI, nhưng không thấy flow/user-facing feature đang gọi. |
 
@@ -129,7 +131,7 @@ Trang tải catalog và template từ `public/templates`, tạo input text cho s
 - Sidebar điều hướng Dashboard, các route hoạt động, Checklist bên ngoài, Settings/About; `/ateme` được đánh dấu Legacy.
 - Planned modules chỉ là item không điều hướng, có nhãn Coming Soon; không hiển thị dữ liệu mô phỏng.
 - Settings hiện chỉ có theme preference thực sự hoạt động; About và Status Bar hiển thị riêng App Version và Template Standard.
-- App metadata là Headend Studio v0.4.0 — Configuration Intelligence; JSON Template Standard vẫn là V13.
+- App metadata là Headend Studio v0.5.0 — Configuration Intelligence; JSON Template Standard vẫn là V13.
 - Shared UI gồm form controls, dialogs, tables, tabs, menus, sidebar, charts và các primitives Radix/shadcn. Không phải toàn bộ primitive đều được dùng bởi feature.
 - `placeholder-images.json` hiện rỗng; helper placeholder image không tham gia luồng chính.
 - Genkit được cấu hình với model Google GenAI, nhưng không thấy flow nào được import từ `src/ai/dev.ts` hoặc gọi từ các route hiện tại.
