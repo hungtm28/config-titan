@@ -8,7 +8,10 @@ import {
 type TemplateUse = 'configurator' | 'compare';
 
 function getTrustedBaseUrl(): string {
-  const deploymentHost = process.env.VERCEL_URL;
+  const projectProductionHost = process.env.VERCEL_ENV === 'production'
+    ? process.env.VERCEL_PROJECT_PRODUCTION_URL
+    : undefined;
+  const deploymentHost = projectProductionHost || process.env.VERCEL_URL;
   if (deploymentHost) {
     if (!/^[a-z0-9.-]+$/i.test(deploymentHost)) {
       throw new Error('Invalid deployment host configuration.');
