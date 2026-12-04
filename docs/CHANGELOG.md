@@ -1,5 +1,24 @@
 # Nhật ký thay đổi và baseline
 
+## Release candidate v0.5.0 — Configuration Intelligence
+
+- Chủ dự án nghiệm thu Phase 5A/5B và phê duyệt phát hành trực tiếp. App Version tăng lên v0.5.0; JSON Template Standard giữ V13.
+- Batch Configuration dùng generation engine hiện có, không thay đổi template, IP Mapping, JSON output, Golden Master hoặc dependencies.
+- Kết quả kiểm thử đã có: regression 91/91, template validation 9/9, typecheck, lint và build PASS. Production Deployment Ready cần được xác nhận riêng trên Vercel.
+
+## Phase 5B — Automatic Batch Configuration (lịch sử phát triển)
+
+- Thêm route `/batch` (Batch Configuration, đăng ký trong navigation và `moduleVisibility.batchConfiguration`): chọn Template, IP Type, IP Output (multi-select, bỏ trống = toàn bộ), Target Sites (HN + HCM mặc định / HN Only / HCM Only), Logo trong Advanced Options. Tự sinh tổ hợp, validate, hiển thị Generation Summary/Preview File List, sinh theo chunk ≤ 5 row, retry tổ hợp lỗi và tải `Template_IPType_DualSite.zip` (thư mục `HN/`, `HCM/`, `batch-summary.csv/json`). ZIP một phần phải được người dùng xác nhận tải thủ công.
+- Refactor không đổi hành vi: danh sách lựa chọn và quy tắc tên file của Configurator chuyển sang `src/lib/configurator-options.ts`, dùng chung với Batch; thứ tự, giá trị và giao diện Configurator giữ nguyên, output đối chiếu từng byte.
+- Thay đổi so với Phase 5A: IP Output không có trong mapping của nhóm cần dùng là Error (trước là Warning); ZIP writer cho phép một cấp thư mục; module Batch Configuration chuyển từ Coming Soon sang route hoạt động.
+- Không đổi template, IP Mapping, JSON output, Golden Master, JSON Template Standard V13, dependencies hay App Version.
+
+## Phase 5A — Batch Configuration Engine (lịch sử phát triển)
+
+- Thêm engine nền tảng `src/lib/batch/` và Server Action `src/lib/batch-actions.ts` điều phối nhiều yêu cầu Configurator, tái sử dụng nguyên `generateJson()`; chưa có UI và chưa có route/navigation mới. App Version giữ v0.4.0, Template Standard giữ V13.
+- Có pre-generation validation (Error/Warning), trạng thái Pending/Processing/Success/Failed, retry, giới hạn batch size/concurrency/output, kiểm tra toàn vẹn Job và H264/H265, cùng export download/ZIP/summary CSV-JSON không thêm dependency.
+- Không đổi `src/lib/actions.ts`, Configurator UI, template, JSON output, Golden Master hay `package.json` dependencies; `test:templates` bổ sung file test batch. Chi tiết tại [BATCH_CONFIGURATION_REPORT.md](BATCH_CONFIGURATION_REPORT.md).
+
 ## Release v0.4.0 — Configuration Intelligence
 
 - Chuẩn hóa App Version thành v0.4.0 trong `package.json`/lockfile; About và Status Bar lấy phiên bản từ cùng metadata, About hiển thị release name. JSON Template Standard vẫn là V13.
@@ -9,7 +28,17 @@
 - Server Actions fetch template từ host cấu hình tin cậy, không lấy host/protocol từ request; tên file bị đối chiếu catalog và test path traversal/host spoofing.
 - Production template fetch dùng `VERCEL_PROJECT_PRODUCTION_URL` thay cho deployment URL được bảo vệ, giữ nguyên Deployment Protection; preview tiếp tục dùng URL deployment hiện tại.
 - Chuẩn hóa CSV cell escaping dùng chung cho Compare JSON và Audit Profile; thêm bảo vệ formula injection cho dữ liệu có prefix whitespace/control và regression coverage cho ignored rows.
-- Không đổi templates, Configurator JSON output hoặc Golden Master. Deployment status sẽ được ghi nhận sau xác minh production.
+- Không đổi templates, Configurator JSON output hoặc Golden Master. Production trên `config-titan.vercel.app` được xác nhận Ready tại commit `5a21d13`.
+
+## 2026-12-04 — Tích hợp repository Production legacy
+
+- Giữ `origin` (`hungtm28/headend-studio`) làm repository phát triển/kiểm thử; thêm mô hình `legacy` (`hungtm28/config-titan`) cho Production. Domain kiểm thử là `headend-studio.vercel.app`; domain Production là `config-titan.vercel.app`.
+- Tạo backup branch `backup/main-before-headend-studio-v0.4.0-2026-12-04` tại legacy commit `6120b89`. Merge commit `5a21d13` giữ cả legacy và Headend Studio ancestry, được push lên `config-titan/main` không force-push.
+- Hai conflict ở `src/app/configurator/page.tsx` và `src/app/layout.tsx` được giải quyết theo source Headend Studio v0.4.0 theo chấp thuận của chủ dự án. Tree template khớp với source release; không đổi nội dung template.
+- Kiểm tra: templates:sync, typecheck, lint, regression 64/64, live-template tests 5/5 và build PASS. Test domain xác nhận Configurator tạo JSON và gọi blob download; browser harness không ghi nhận download event hoàn tất.
+- **Production xác nhận:** Vercel Dashboard hiển thị Deployment Ready, production branch `main`, repository `hungtm28/config-titan`, commit `5a21d13` và domain `config-titan.vercel.app`. Smoke test trực tiếp xác nhận Dashboard v0.4.0/V13, Configurator tạo JSON, Compare File vs File và wildcard ignore qua nhiều Job/profile/array; 4 URL output được ignore trong khi 2 URL ngoài pattern vẫn là sai lệch. Ignore From Result thêm pattern `$[*].Meta.Url`, đưa ignored values lên 6 và modified xuống 0. Hidden modules không xuất hiện trong Dashboard, desktop/mobile navigation.
+- Audit Profile nhận fixture tổng hợp hai Job H264/H265, trích xuất đủ 4 rows cho hai variant mỗi Job và bật Export CSV. Đây là fixture tổng hợp, không phải file cấu hình thực tế. Checklist hiện là liên kết Google Sheets trong cả hai kiểu navigation; quyền truy cập nội dung bên ngoài chưa được kiểm tra. Browser harness xác nhận Configurator gọi blob download và success toast, nhưng không bắt được sự kiện lưu file hoàn tất.
+- Trang danh sách Environment Variables trong Vercel Dashboard không tải được nội dung; không đọc hoặc ghi log secret. Configurator chạy thành công trên Production là xác nhận runtime template fetch hoạt động, không thay thế việc kiểm tra toàn bộ cấu hình project.
 
 ## Phase 4C Final Workspace Simplification — App v0.3.0
 

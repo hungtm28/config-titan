@@ -15,6 +15,15 @@ import {
 } from 'lucide-react';
 
 import { ConfiguratorSchema, type ConfiguratorValues } from '@/lib/definitions';
+import {
+  IP_OUTPUT_DRM_OPTIONS as ipOutputsDRM,
+  IP_OUTPUT_NON_DRM_OPTIONS as ipOutputsNonDRM,
+  IP_TYPE_OPTIONS as ipTypes,
+  LOGO_OPTIONS as logos,
+  LOGO_POSITION_OPTIONS as logoPositions,
+  SITE_OPTIONS as sites,
+  buildConfiguratorFilename,
+} from '@/lib/configurator-options';
 import { generateJson, getTemplateOptions } from '@/lib/actions';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -35,42 +44,6 @@ import {
 } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { Progress } from './ui/progress';
-
-const sites = [
-  { value: 'HN', label: 'HN' },
-  { value: 'HCM', label: 'HCM' },
-];
-
-const ipTypes = [
-    { value: 'DRM', label: 'DRM' },
-    { value: 'NonDRM', label: 'Non-DRM' },
-]
-
-// Based on the user's image
-const ipOutputsNonDRM = [
-  '17', '18', '48', '49', '50', '51', '52', '53', '54', '55', '56', '57', '58', '59', '203', '204'
-].map((ip) => ({ value: ip, label: ip }));
-
-// The rest of the IPs
-const ipOutputsDRM = [
-  '27', '28', '30', '31', '32', '33', '34', '35', '37', '38', 
-  '100', '101', '5', '6', '73', '76', '77',
-].map((ip) => ({ value: ip, label: ip }));
-
-
-const logos = [
-  { value: 'Fplay_TT_EPL.png', label: 'Fplay_TT_EPL.png' },
-  { value: 'Fplay_TTDQ.png', label: 'Fplay_TTDQ.png' },
-  { value: 'Fplay_TT.png', label: 'Fplay_TT.png' },
-];
-
-const logoPositions = [
-  { value: 'top-right', label: 'Top Right' },
-  { value: 'bottom-right', label: 'Bottom Right' },
-  { value: 'top-left', label: 'Top Left' },
-  { value: 'bottom-left', label: 'Bottom Left' },
-  { value: 'epl', label: 'EPL' },
-];
 
 const requiredFields: (keyof Pick<ConfiguratorValues, 'template' | 'site' | 'ipType' | 'ipOutput'>)[] = [
   'template',
@@ -174,11 +147,9 @@ export function ConfiguratorForm() {
       const a = document.createElement('a');
       a.href = url;
       
-      const templateNameWithoutExt = data.template.replace(/\.JSON/i, '');
-      const eplPrefix = data.template.toUpperCase().startsWith('EPL_') ? 'EPL_' : '';
-      const downloadName = `${eplPrefix}${data.site}_${templateNameWithoutExt}_${data.ipOutput}`;
+      const downloadName = buildConfiguratorFilename(data);
 
-      a.download = `${downloadName}.json`;
+      a.download = downloadName;
       document.body.appendChild(a);
 a.click();
       document.body.removeChild(a);
