@@ -241,9 +241,13 @@ async function compareWithFixture(templateName, fixture, userFileContent) {
 test('Business: template server actions ignore request hosts and reject unlisted paths', async () => {
   const previousFetch = globalThis.fetch;
   const previousVercelUrl = process.env.VERCEL_URL;
+  const previousVercelEnv = process.env.VERCEL_ENV;
+  const previousProjectProductionUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL;
   const requestedUrls = [];
   const fixture = makeSyntheticTemplate('Synthetic_H264', [`udp://${testIp}.10:30120`]);
-  process.env.VERCEL_URL = 'trusted.example.invalid';
+  process.env.VERCEL_ENV = 'production';
+  process.env.VERCEL_URL = 'protected-deployment.example.invalid';
+  process.env.VERCEL_PROJECT_PRODUCTION_URL = 'trusted.example.invalid';
   globalThis.fetch = async (input) => {
     requestedUrls.push(new URL(input));
     return new Response(JSON.stringify(fixture), {
@@ -271,19 +275,30 @@ test('Business: template server actions ignore request hosts and reject unlisted
     assert.equal(requestedUrls[0].origin, 'https://trusted.example.invalid');
     assert.equal(requestedUrls[0].pathname, '/templates/HD_1audio.json');
 
+    process.env.VERCEL_ENV = 'preview';
+    await withUntrustedHeaders(() => generateJson(generationValues('HD_1audio.json')));
+    assert.equal(requestedUrls[1].origin, 'https://protected-deployment.example.invalid');
+
     await withUntrustedHeaders(() =>
       compareFiles(JSON.stringify(fixture), 'HD_1audio.json'),
     );
-    assert.equal(requestedUrls[1].origin, 'https://trusted.example.invalid');
+    assert.equal(requestedUrls[2].origin, 'https://protected-deployment.example.invalid');
 
     await assert.rejects(fetchTemplateFile('../../package.json', 'configurator'), {
       message: 'Template file is not available.',
     });
-    assert.equal(requestedUrls.length, 2);
+    assert.equal(requestedUrls.length, 3);
   } finally {
     globalThis.fetch = previousFetch;
     if (previousVercelUrl === undefined) delete process.env.VERCEL_URL;
     else process.env.VERCEL_URL = previousVercelUrl;
+    if (previousVercelEnv === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousVercelEnv;
+    if (previousProjectProductionUrl === undefined) {
+      delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    } else {
+      process.env.VERCEL_PROJECT_PRODUCTION_URL = previousProjectProductionUrl;
+    }
   }
 });
 
