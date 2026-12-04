@@ -118,6 +118,7 @@ require('node:module')._load = function loadWithSyntheticMapping(request, parent
 };
 const { generateJson } = require('../../src/lib/actions.ts');
 const { compareFiles } = require('../../src/lib/compare-actions.ts');
+const { fetchTemplateFile } = require('../../src/lib/server-template.ts');
 require('node:module')._load = originalLoad;
 
 function sanitizeTemplate(value, key = '') {
@@ -236,6 +237,55 @@ async function compareWithFixture(templateName, fixture, userFileContent) {
     globalThis.fetch = previousFetch;
   }
 }
+
+test('Business: template server actions ignore request hosts and reject unlisted paths', async () => {
+  const previousFetch = globalThis.fetch;
+  const previousVercelUrl = process.env.VERCEL_URL;
+  const requestedUrls = [];
+  const fixture = makeSyntheticTemplate('Synthetic_H264', [`udp://${testIp}.10:30120`]);
+  process.env.VERCEL_URL = 'trusted.example.invalid';
+  globalThis.fetch = async (input) => {
+    requestedUrls.push(new URL(input));
+    return new Response(JSON.stringify(fixture), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  };
+
+  const withUntrustedHeaders = (operation) => workAsyncStorage.run(
+    { route: '/regression' },
+    () => workUnitAsyncStorage.run(
+      {
+        type: 'request',
+        headers: new Headers({
+          host: 'attacker.example.invalid',
+          'x-forwarded-proto': 'http',
+        }),
+      },
+      operation,
+    ),
+  );
+
+  try {
+    await withUntrustedHeaders(() => generateJson(generationValues('HD_1audio.json')));
+    assert.equal(requestedUrls[0].origin, 'https://trusted.example.invalid');
+    assert.equal(requestedUrls[0].pathname, '/templates/HD_1audio.json');
+
+    await withUntrustedHeaders(() =>
+      compareFiles(JSON.stringify(fixture), 'HD_1audio.json'),
+    );
+    assert.equal(requestedUrls[1].origin, 'https://trusted.example.invalid');
+
+    await assert.rejects(fetchTemplateFile('../../package.json', 'configurator'), {
+      message: 'Template file is not available.',
+    });
+    assert.equal(requestedUrls.length, 2);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousVercelUrl === undefined) delete process.env.VERCEL_URL;
+    else process.env.VERCEL_URL = previousVercelUrl;
+  }
+});
 
 async function getCaseHashes({ includeCatalogTemplates = true } = {}) {
   const index = JSON.parse(await readFile(path.join(templatesDirectory, 'index.json'), 'utf8'));

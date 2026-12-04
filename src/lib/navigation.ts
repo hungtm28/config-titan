@@ -23,6 +23,18 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+export const moduleVisibility = {
+  titanConfigurator: true,
+  compareJson: true,
+  auditProfile: true,
+  templateLibrary: false,
+  standardProfileLibrary: false,
+  atemeEditor: false,
+  checklist: true,
+} as const;
+
+export type ModuleVisibilityKey = keyof typeof moduleVisibility;
+
 export type NavigationKind = 'route' | 'external' | 'planned' | 'legacy';
 
 export type NavigationItem = {
@@ -32,6 +44,7 @@ export type NavigationItem = {
   icon: LucideIcon;
   description?: string;
   showOnDashboard?: boolean;
+  visibilityKey?: ModuleVisibilityKey;
 };
 
 export type NavigationSection = {
@@ -53,6 +66,7 @@ const configuratorItem: NavigationItem = {
   icon: Atom,
   description: 'Create a device configuration from an approved template.',
   showOnDashboard: true,
+  visibilityKey: 'titanConfigurator',
 };
 
 const compareItem: NavigationItem = {
@@ -62,6 +76,7 @@ const compareItem: NavigationItem = {
   icon: GitCompare,
   description: 'Compare a JSON file with a catalog template.',
   showOnDashboard: true,
+  visibilityKey: 'compareJson',
 };
 
 const auditItem: NavigationItem = {
@@ -71,6 +86,7 @@ const auditItem: NavigationItem = {
   icon: ClipboardCheck,
   description: 'Inspect encoding profiles and export an audit CSV.',
   showOnDashboard: true,
+  visibilityKey: 'auditProfile',
 };
 
 const templateLibraryItem: NavigationItem = {
@@ -80,11 +96,21 @@ const templateLibraryItem: NavigationItem = {
   icon: Library,
   description: 'Browse the synchronized, read-only template catalog.',
   showOnDashboard: true,
+  visibilityKey: 'templateLibrary',
+};
+
+const standardProfileLibraryItem: NavigationItem = {
+  label: 'Standard Profile Library',
+  href: '/standard-profile-library',
+  kind: 'route',
+  icon: Boxes,
+  description: 'Extract, compare and manage personal technical profile snapshots.',
+  showOnDashboard: true,
+  visibilityKey: 'standardProfileLibrary',
 };
 
 const plannedItems: NavigationItem[] = [
   { label: 'Batch Configuration', kind: 'planned', icon: Layers },
-  { label: 'Standard Profile Library', kind: 'planned', icon: Boxes },
   { label: 'Debug Package Analyzer', kind: 'planned', icon: FileSearch },
   { label: 'Log Analyzer', kind: 'planned', icon: Activity },
   { label: 'MPEG-TS Inspector', kind: 'planned', icon: Film },
@@ -98,7 +124,7 @@ const plannedItems: NavigationItem[] = [
   { label: 'Knowledge Base', kind: 'planned', icon: BookOpen },
 ];
 
-export const navigationSections: NavigationSection[] = [
+export const moduleNavigationSections: NavigationSection[] = [
   {
     title: 'Overview',
     items: [dashboardItem],
@@ -110,6 +136,7 @@ export const navigationSections: NavigationSection[] = [
       compareItem,
       auditItem,
       templateLibraryItem,
+      standardProfileLibraryItem,
       plannedItems[0],
       plannedItems[1],
       {
@@ -117,6 +144,7 @@ export const navigationSections: NavigationSection[] = [
         href: '/ateme',
         kind: 'legacy',
         icon: FileCode2,
+        visibilityKey: 'atemeEditor',
       },
     ],
   },
@@ -136,6 +164,7 @@ export const navigationSections: NavigationSection[] = [
         href: 'https://docs.google.com/spreadsheets/d/1Mo2DWSS1_Av0M-4y6fEiuJW28_rEhL8stT5RWJCDN18/edit?gid=113131217#gid=113131217',
         kind: 'external',
         icon: ListChecks,
+        visibilityKey: 'checklist',
       },
       ...plannedItems.slice(10),
     ],
@@ -159,6 +188,24 @@ export const navigationSections: NavigationSection[] = [
   },
 ];
 
-export const dashboardModules = [configuratorItem, compareItem, auditItem, templateLibraryItem];
+export function getVisibleNavigationSections(
+  sections: NavigationSection[],
+  visibility: Partial<Record<ModuleVisibilityKey, boolean>> = moduleVisibility,
+): NavigationSection[] {
+  return sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) => !item.visibilityKey || visibility[item.visibilityKey] !== false,
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
+}
+
+export const navigationSections = getVisibleNavigationSections(moduleNavigationSections);
+
+export const dashboardModules = navigationSections.flatMap((section) =>
+  section.items.filter((item) => item.showOnDashboard),
+);
 
 export const comingSoonModules = plannedItems;

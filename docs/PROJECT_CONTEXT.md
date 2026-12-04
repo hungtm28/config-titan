@@ -2,7 +2,7 @@
 
 ## Mục đích và phạm vi khảo sát
 
-Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. App hiện tại là **v0.3.0**. UI Foundation cung cấp dashboard và App Shell dùng chung; các công cụ tương lai vẫn chưa được triển khai.
+Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. Release hiện tại là **v0.4.0 — Configuration Intelligence**. Các module hiển thị gồm Dashboard, TITAN Configurator, Compare JSON, Audit Profile, Checklist, Settings và About. Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi điều hướng nhưng routes và source vẫn được giữ; JSON Template Standard vẫn là V13.
 
 Tài liệu này được lập từ source, cấu hình, danh mục template và lịch sử Git sẵn có tại thời điểm khảo sát. Không thực hiện thay đổi source nghiệp vụ, JSON template, mapping hay dependencies. Nội dung không sao chép địa chỉ mạng, VLAN, URL vận hành hoặc credential.
 
@@ -22,10 +22,11 @@ Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `
 
 | Đường dẫn | Vai trò hiện tại |
 |---|---|
-| `src/app/` | Route App Router, layout/sidebar và giao diện từng trang. |
+| `src/app/` | Route App Router, layout/sidebar và giao diện từng trang, gồm `/standard-profile-library`. |
 | `src/components/` | `configurator-form.tsx`, icon ứng dụng và các component UI dùng chung. |
 | `src/lib/actions.ts` | Server actions: lấy các template Configurator-compatible từ shared catalog và tạo JSON. |
 | `src/lib/template-catalog.ts` | Types, catalog parsing và bộ lọc lựa chọn template dùng chung. |
+| `src/lib/standard-profiles/` | Profile types/schema, extraction đa Job/Track/Variant, drift, IndexedDB repository và import/export cá nhân. |
 | `scripts/template-catalog.mjs` | Discovery/validation, sync state, hash/revision và sinh runtime catalog. |
 | `config/template-catalog.settings.json` | Manual source cho Enabled, Display Name, Display Order và auto-enable policy. |
 | `src/lib/compare-actions.ts` | Server action đọc template, so sánh và định dạng khác biệt. |
@@ -37,17 +38,18 @@ Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `
 | `config/template-catalog.state.json` | Generated sync state để nhận diện thay đổi file và revision. |
 | `docs/blueprint.md` | Blueprint cũ, tên Ateme Titan Configurator; chưa phản ánh đầy đủ mã hiện tại. |
 
-`src/app/page.tsx` hiển thị Overview Dashboard tại `/`. `AppShell` cung cấp Header, Sidebar, vùng làm việc và Status Bar dùng chung. Navigation registry đặt trong `src/lib/navigation.ts`; các module chưa triển khai chỉ hiển thị Coming Soon, không có route. Các route `/configurator`, `/compare`, `/audit`, `/ateme` được giữ nguyên; `/ateme` được gắn nhãn Legacy và có thể truy cập từ sidebar. `/template-library` hiển thị shared catalog read-only. `/settings` chỉ có tùy chọn theme hoạt động; `/about` phân biệt version ứng dụng và chuẩn template.
+`src/app/page.tsx` hiển thị Overview Dashboard tại `/`. `AppShell` cung cấp Header, Sidebar, vùng làm việc và Status Bar dùng chung. `src/lib/navigation.ts` giữ registry và cấu hình `moduleVisibility` tập trung; module ẩn không xuất hiện ở desktop/mobile Sidebar hoặc Dashboard. Routes `/configurator`, `/compare`, `/audit`, `/ateme`, `/template-library` và `/standard-profile-library` được giữ nguyên; ba route cuối trong danh sách module ẩn có thể được truy cập trực tiếp. Module chưa triển khai chỉ được liệt kê là Coming Soon. `/settings` cung cấp theme; `/about` phân biệt version ứng dụng, release name và JSON Template Standard.
 
 ## Luồng dữ liệu hiện tại
 
 1. Trình duyệt tải route Next.js; các trang tương tác và form là React Client Components.
 2. Script đồng bộ đọc settings và template files; `predev`/`prebuild` bảo đảm runtime `index.json` được tạo trước khi khởi động/build. Configurator, Compare và Ateme lấy lựa chọn từ cùng catalog; Configurator lọc thêm business compatibility.
 3. Configurator gửi lựa chọn form tới `generateJson()`. Server action fetch static JSON template, thay đổi bản sao trong bộ nhớ, serialize bằng `JSON.stringify(..., null, 2)` và trả chuỗi JSON cho trình duyệt tải xuống.
-4. Compare đọc file do người dùng chọn trong trình duyệt, gửi nội dung chuỗi và template đã chọn tới server action `compareFiles()`, nhận các dòng khác biệt.
-5. Audit Profile đọc file hoàn toàn ở trình duyệt, trích xuất profile vào bảng, lọc/sắp xếp và tạo CSV cục bộ.
+4. Compare đọc file/template trong trình duyệt, parse và tính structured diff ở client; Ignore Rules lọc kết quả diff đã có. Không gửi actual upload tới Server Action.
+5. Audit Profile đọc file trong trình duyệt, dùng shared Profile Extraction Engine để tổng hợp mọi Job/Track/Variant/Format/Muxer, rồi search/filter/sort và tạo CSV cục bộ.
 6. Trang `/ateme` tải template đã chọn trực tiếp qua `fetch` phía trình duyệt, cho phép thử chỉnh sửa scalar fields rồi export.
 7. Template Library đọc metadata `entries` từ runtime index để tìm kiếm, lọc, sắp xếp và xem chi tiết; không có khả năng ghi catalog/template.
+8. Standard Profile Library đọc cùng catalog, fetch template tại browser, trích xuất whitelisted snapshot đa Job/Track/Variant và lưu vào IndexedDB của browser hiện tại. Không lưu nguyên template, gửi file/snapshot lên dịch vụ ngoài hoặc ghi catalog chính thức.
 
 Không thấy database, API nghiệp vụ riêng, đăng nhập/ủy quyền hoặc lưu lịch sử cấu hình trong source hiện tại. Không nên giả định rằng file người dùng đưa lên đã được lưu ngoài trình duyệt/server action trong thời gian xử lý.
 
@@ -66,9 +68,9 @@ Không thấy database, API nghiệp vụ riêng, đăng nhập/ủy quyền ho�
 - App Shell có Sidebar thu gọn/mở rộng, active state theo route, tooltips khi thu gọn, menu responsive và trạng thái sidebar được ghi nhớ.
 - Dark/Light/System theme được lưu theo lựa chọn; mặc định Dark. System đồng bộ với tùy chọn hệ điều hành.
 - Configurator tạo/tải JSON từ template; giao diện nhóm lựa chọn site, loại IP/output, logo và tùy chọn cấu hình.
-- Compare JSON nhận file, chọn template và hiển thị diff; Audit Profile lọc/sắp xếp/resize bảng, tải CSV và xóa bảng.
-- Trang `/ateme` giữ editor/export legacy với giới hạn hiện có đối với JSON dạng array.
-- Template Library chỉ xem metadata catalog; chỉnh danh sách chính thức qua source settings, không phải website.
+- Compare JSON mặc định Full JSON Structural, có Job-Aware nâng cao, token-based wildcard Ignore Rules, Job overview và report export. Audit Profile là extraction-only, giữ legacy summary columns/CSV; Smart Audit comparison engines vẫn có nhưng UI Current Template/Saved Standard tạm hoãn.
+- `/ateme`, Template Library và Standard Profile Library là Hidden/Inactive khỏi điều hướng; route và logic được giữ. Catalog discovery/settings/revision tracking, extraction/repository/IndexedDB và Ateme legacy editor không bị xóa.
+- Standard Profile snapshots có thể được quản lý cục bộ nếu module được bật lại; content hash/revision dùng drift state, snapshot không tự ghi đè và Missing/Unknown không bị suy diễn.
 - Checklist tiếp tục mở spreadsheet hiện hữu ở tab mới.
 
 JSON Template Standard V13 là nhãn metadata theo quy ước dự án; không được suy ra từ field API của từng thiết bị. Version ứng dụng được lấy từ `package.json`.

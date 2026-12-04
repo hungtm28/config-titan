@@ -4,6 +4,8 @@ import {
   getJsonValueType,
   getParameterName,
   isJsonObject,
+  jsonPathPatternMatches,
+  validateIgnorePath,
 } from './json-utils';
 import type {
   ComparisonResult,
@@ -52,8 +54,6 @@ export function compareJsonWithPathBases(
   },
 ): ComparisonResult {
   const rows: ComparisonRow[] = [];
-  const ignoredPathSet = new Set(ignoredPaths);
-  let ignoredValueCount = 0;
 
   const addRow = (
     logicalPath: string,
@@ -71,6 +71,7 @@ export function compareJsonWithPathBases(
     rows.push({
       id: rowContext ? `${rowContext.jobId}:${logicalPath}` : path,
       path,
+      logicalPath,
       sourcePath,
       referencePath,
       parameterName: getParameterName(path),
@@ -84,31 +85,6 @@ export function compareJsonWithPathBases(
     });
   };
 
-  const collectTerminalPaths = (
-    value: JsonValue | undefined,
-    present: boolean,
-    path: string,
-    output: Set<string>,
-  ) => {
-    if (!present) return;
-    if (Array.isArray(value)) {
-      if (value.length === 0) output.add(path);
-      value.forEach((item, index) =>
-        collectTerminalPaths(item, true, appendArrayPath(path, index), output),
-      );
-      return;
-    }
-    if (isJsonObject(value)) {
-      const keys = Object.keys(value);
-      if (keys.length === 0) output.add(path);
-      keys.forEach((key) =>
-        collectTerminalPaths(value[key], true, appendPropertyPath(path, key), output),
-      );
-      return;
-    }
-    output.add(path);
-  };
-
   const compareNode = (
     logicalPath: string,
     sourcePath: string,
@@ -118,18 +94,6 @@ export function compareJsonWithPathBases(
     referencePresent: boolean,
     referenceValue: JsonValue | undefined,
   ) => {
-    if (
-      ignoredPathSet.has(logicalPath) ||
-      ignoredPathSet.has(sourcePath) ||
-      ignoredPathSet.has(referencePath)
-    ) {
-      const ignoredTerminalPaths = new Set<string>();
-      collectTerminalPaths(sourceValue, sourcePresent, logicalPath, ignoredTerminalPaths);
-      collectTerminalPaths(referenceValue, referencePresent, logicalPath, ignoredTerminalPaths);
-      ignoredValueCount += ignoredTerminalPaths.size;
-      return;
-    }
-
     if (!sourcePresent) {
       addRow(logicalPath, sourcePath, referencePath, false, undefined, true, referenceValue, 'Added');
       return;
@@ -205,7 +169,89 @@ export function compareJsonWithPathBases(
   };
 
   compareNode('$', sourceBasePath, referenceBasePath, true, source, true, reference);
-  return { rows, summary: summarizeComparisonRows(rows), ignoredValueCount };
+  return applyIgnoreRules({
+    rows,
+    ignoredRows: [],
+    summary: summarizeComparisonRows(rows),
+    ignoredValueCount: 0,
+  }, ignoredPaths);
+}
+
+function collectTerminalPaths(
+  value: JsonValue | undefined,
+  present: boolean,
+  path: string,
+  output: Set<string>,
+): void {
+  if (!present) return;
+  if (Array.isArray(value)) {
+    if (value.length === 0) output.add(path);
+    value.forEach((item, index) =>
+      collectTerminalPaths(item, true, appendArrayPath(path, index), output),
+    );
+    return;
+  }
+  if (isJsonObject(value)) {
+    const keys = Object.keys(value);
+    if (keys.length === 0) output.add(path);
+    keys.forEach((key) =>
+      collectTerminalPaths(value[key], true, appendPropertyPath(path, key), output),
+    );
+    return;
+  }
+  output.add(path);
+}
+
+export function applyIgnoreRules(
+  comparison: ComparisonResult,
+  ignoredPaths: string[],
+): ComparisonResult {
+  const rules = [...new Set(ignoredPaths.map((path) => validateIgnorePath(path, true)))];
+  const ignoredRows: ComparisonRow[] = [];
+  const rows: ComparisonRow[] = [];
+  let ignoredValueCount = 0;
+
+  for (const row of comparison.rows) {
+    const matchedRules = rules.filter((rule) =>
+      jsonPathPatternMatches(rule, row.path) ||
+      Boolean(row.logicalPath && jsonPathPatternMatches(rule, row.logicalPath)) ||
+      jsonPathPatternMatches(rule, row.sourcePath) ||
+      jsonPathPatternMatches(rule, row.referencePath),
+    );
+    if (matchedRules.length === 0) {
+      rows.push(row);
+      continue;
+    }
+
+    ignoredRows.push({ ...row, ignoredByRule: matchedRules });
+    const terminalPaths = new Set<string>();
+    collectTerminalPaths(row.sourceValue, row.sourcePresent, row.path, terminalPaths);
+    collectTerminalPaths(row.referenceValue, row.referencePresent, row.path, terminalPaths);
+    ignoredValueCount += terminalPaths.size;
+  }
+
+  const jobOverview = comparison.jobOverview
+    ? {
+      ...comparison.jobOverview,
+      entries: comparison.jobOverview.entries.map((entry) =>
+        entry.status === 'paired'
+          ? {
+            ...entry,
+            summary: summarizeComparisonRows(rows.filter((row) => row.jobId === entry.id)),
+          }
+          : entry,
+      ),
+    }
+    : undefined;
+
+  return {
+    ...comparison,
+    rows,
+    ignoredRows,
+    summary: summarizeComparisonRows(rows),
+    ignoredValueCount,
+    ...(jobOverview ? { jobOverview } : {}),
+  };
 }
 
 export function selectLegacyArrayRoot(value: JsonValue): JsonValue {
