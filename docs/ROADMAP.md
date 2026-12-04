@@ -2,6 +2,21 @@
 
 Đây là đề xuất để chủ dự án xem xét, không phải kế hoạch đã duyệt. Không có tính năng nào trong danh sách tương lai được triển khai trong giai đoạn chuẩn hóa tài liệu.
 
+## Trạng thái hiện tại
+
+- **Release v0.4.0 — Configuration Intelligence:** hoàn tất Phase 4; release scope giữ Compare mặc định Full JSON Structural, Audit extraction-only và các module Hidden/Inactive. JSON Template Standard V13 không đổi.
+- **Phase 3 – UI Foundation: hoàn tất.** App Shell, sidebar/navigation registry, dashboard, Dark/Light/System, Settings/About và đồng bộ trình bày các route hiện có đã được đưa vào; App Version là v0.3.0.
+- Golden Master và business logic không đổi. Module Planned vẫn là Coming Soon; Template Library, Standard Profile Library và Ateme Editor được cấu hình riêng là Hidden/Inactive, không phải Coming Soon.
+- **Phase 3.1 – Security & Access Control: Deferred theo quyết định người dùng.** Giữ nguyên tài liệu khảo sát; chưa triển khai authentication/authorization, chưa di chuyển template và chưa remediation dependencies.
+- **Phase 4A – Advanced JSON Compare: đã triển khai trên App v0.3.0.** Full JSON Structural hiện là mặc định; TITAN Job-Aware là lựa chọn nâng cao, Legacy First Job Only nằm trong Advanced Options. Ignore Rules hỗ trợ presets/custom wildcard array paths. Chi tiết tại [ADVANCED_COMPARE_REPORT.md](ADVANCED_COMPARE_REPORT.md).
+- **Phase 4A.1 – Multi-Job JSON Comparison: triển khai và browser acceptance hoàn tất tại thời điểm đó.** Khi ấy TITAN Job-Aware là mặc định. Định hướng mặc định/strategy hiện hành đã được thay đổi bởi Phase 4C Revision ở dưới.
+- **Phase 4A.2 – Dynamic Template Catalog & read-only Library: hoàn tất final validation trên App v0.3.0.** Owner-managed settings, generated catalog, shared selections và trang chỉ đọc đã được kiểm tra; business regression tách khỏi live template validation, không hardcode số lượng template. Chi tiết ở [ADVANCED_COMPARE_REPORT.md](ADVANCED_COMPARE_REPORT.md).
+- **Phase 4B – Standard Profile Library: hoàn tất final UI acceptance trên App v0.3.0.** Đây là công cụ tùy chọn để lưu snapshot chuẩn cá nhân; không phải nguồn reference bắt buộc. Đề xuất Current Template làm reference mặc định trong tài liệu Phase 4B đã được supersede; Compare là công cụ đối chiếu hiện tại. Extraction đa Job/Track/Variant, IndexedDB, drift detection và import/export được giữ nguyên. Kết quả UI acceptance desktop/mobile được ghi tại [STANDARD_PROFILE_LIBRARY_REPORT.md](STANDARD_PROFILE_LIBRARY_REPORT.md).
+- **Phase 4C – Smart Audit engines: đã xây dựng; UI đối chiếu hiện tạm hoãn.** Route `/audit` được đơn giản hóa thành Audit Profile extraction-only; Shared Profile Extraction Engine, matching, coverage và report engines vẫn được giữ độc lập. Advanced JSON Compare là công cụ chính để so sánh cấu hình.
+- **Phase 4C revision – Audit simplification & Compare optimization: triển khai và automated/browser validation PASS trên App v0.3.0.** Bao gồm legacy-compatible Audit summary, Full JSON Structural default, verified codec/structure Job fallback và token-based wildcard Ignore Rules. Browser coverage dùng synthetic inputs; xem [ADVANCED_COMPARE_REPORT.md](ADVANCED_COMPARE_REPORT.md) và [SMART_AUDIT_REPORT.md](SMART_AUDIT_REPORT.md).
+- **Phase 4C final workspace simplification – hoàn tất trên App v0.3.0.** Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi Sidebar, Mobile Navigation và Dashboard; route, catalog/discovery, engines, repository và legacy logic vẫn được giữ. Visibility được bật lại tại `moduleVisibility` trong `src/lib/navigation.ts`.
+- Các Phase 4 tiếp theo chưa bắt đầu. Những hạng mục bên dưới vẫn cần được duyệt trước khi triển khai.
+
 ## Nguyên tắc sắp xếp
 
 - Ưu tiên bảo toàn behavior và đầu ra JSON trước mở rộng.
@@ -40,22 +55,21 @@
 
 ## Giai đoạn 3 — hoàn thiện module read-only
 
-- Chuẩn hóa Compare (array/multi-job, array order policy, report output) sau khi behavior được phê duyệt.
-- Nâng Audit Profile thành adapter/schema rõ ràng; quyết định nhu cầu audit PID và nhiều track.
+- Advanced Compare Phase 4A đã triển khai structured diff, array order policy, ignore paths và report export; mở rộng thêm chỉ sau khi có acceptance criteria riêng.
+- Dual Site Auditor và các module kế tiếp phải tái sử dụng Smart Audit extraction/status/coverage, không copy extractor. Audit PID và site-specific checks chỉ thêm sau khi có schema, whitelist và acceptance được phê duyệt.
 - Đồng nhất import/export utilities nhưng vẫn giữ xử lý cục bộ khi phù hợp.
-- Đưa `/ateme` vào danh sách: sửa theo schema array-aware hoặc loại bỏ sau khi xác nhận không còn người dùng; không tự xóa chức năng.
+- `/ateme`, Template Library và Standard Profile Library hiện Hidden/Inactive theo cấu hình source; chỉ cân nhắc bật lại sau khi có nhu cầu, không xóa route hoặc logic.
 
 ## Giai đoạn 4 — thư viện chuẩn và mở rộng theo nhu cầu
 
 Thực hiện từng module, mỗi module có owner, data classification, acceptance criteria và review riêng:
 
-1. Standard Profile Library.
-2. Smart Profile Audit và Dual Site Auditor.
-3. Batch Configuration — chỉ sau khi generation contract ổn định và có guardrails preview/dry-run.
-4. IP & Multicast Manager — dữ liệu truy cập giới hạn, versioned, không public.
-5. Debug Package Analyzer và MPEG-TS Inspector.
-6. Signal Flow Mapper.
-7. SOP & Checklist và Knowledge Base.
+1. Dual Site Auditor; tái sử dụng Smart Audit và Standard Profile extraction/schema, hỗ trợ Current Template và Saved Standard theo cùng quy tắc nguồn tham chiếu.
+2. Batch Configuration — chỉ sau khi generation contract ổn định và có guardrails preview/dry-run.
+3. IP & Multicast Manager — dữ liệu truy cập giới hạn, versioned, không public.
+4. Debug Package Analyzer và MPEG-TS Inspector.
+5. Signal Flow Mapper.
+6. SOP & Checklist và Knowledge Base.
 
 Không mặc định tất cả phải dùng chung server state hay AI. Genkit/Google GenAI chỉ xem xét nếu use case được duyệt, dữ liệu được phép xử lý và có biện pháp không gửi cấu hình nhạy cảm.
 
@@ -68,6 +82,6 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 
 ## Không nằm trong giai đoạn hiện tại
 
-- Không triển khai bất kỳ module tương lai nào.
+- Không triển khai Security & Access Control (đang Deferred) hoặc các module tương lai chưa được duyệt.
 - Không đổi business logic, template JSON, mapping, dependency, cấu trúc JSON output.
 - Không commit, push hoặc deploy.

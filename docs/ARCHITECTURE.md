@@ -2,33 +2,126 @@
 
 ## 1. Kiến trúc hiện tại
 
-Ứng dụng là một Next.js monolith dùng App Router, chưa có ranh giới domain/module rõ ràng.
+Ứng dụng là một Next.js monolith dùng App Router. Phase 3 bổ sung ranh giới presentation dùng chung và navigation registry; ranh giới business domain/module vẫn chưa được tách rộng.
 
 ```text
 Browser
+  ├─ App Shell: Sidebar + Header + Status Bar + Theme Provider
+  ├─ Dashboard: catalog count + project metadata + active/planned modules
   ├─ Configurator UI ── Server Actions ── public/templates + ip-mapping-rules.json
-  ├─ Compare UI ─────── Server Actions ── public/templates + deep-object-diff
-  ├─ Audit UI ───────── xử lý JSON/CSV cục bộ trong trình duyệt
+  ├─ Advanced Compare UI ── browser File API + public template fetch ── comparison engine
+  ├─ Template Library (Hidden/Inactive) ──── generated catalog metadata (read-only)
+  ├─ Standard Profile Library (Hidden/Inactive) ── shared catalog + browser template fetch ── IndexedDB
+  ├─ Audit Profile UI ── shared extraction ─ tổng hợp/CSV cục bộ
   └─ /ateme ─────────── fetch static templates, edit thử và export
-
-App shell: src/app/layout.tsx + sidebar + shared UI components
 ```
 
 Route chính:
 
-- `/` → redirect `/configurator`.
+- `/` → Overview Dashboard.
 - `/configurator` → `ConfiguratorForm`, gọi `getTemplateFileNames()` và `generateJson()`.
-- `/compare` → upload file, gọi `compareFiles()`.
-- `/audit` → xử lý tại client, không dùng server action.
-- `/ateme` → trang editor cũ, không có link ở sidebar.
+- `/compare` → ba comparison modes; file inputs parse/diff ở browser, template inputs fetch từ catalog public.
+- `/template-library` → route còn hoạt động trực tiếp; module Hidden/Inactive khỏi điều hướng. Shared catalog và dynamic discovery vẫn được dùng bởi các module khác.
+- `/standard-profile-library` → route còn hoạt động trực tiếp; module Hidden/Inactive khỏi điều hướng. Extraction và CRUD/import/export snapshot cá nhân trong IndexedDB vẫn được giữ.
+- `/audit` → upload JSON, trích xuất/tổng hợp profile, search/filter/sort/resize và CSV tại client. Không có Current Template/Saved Standard matching UI.
+- `/ateme` → trang editor cũ, Hidden/Inactive khỏi điều hướng; route và logic Legacy vẫn được giữ.
+- `/settings` → tùy chọn theme Dark/Light/System.
+- `/about` → hiển thị app version độc lập với JSON Template Standard.
 
-`actions.ts` đang gánh đọc template, phân loại URL, chọn rule, đổi VLAN/interface, đặt tên, sửa logo và serialize. `compare-actions.ts` kết hợp đọc template, diff và format. `definitions.ts` chỉ mô tả một phần schema; phần lớn thao tác JSON dùng `any`. `public/templates` vừa là dữ liệu cấu hình gốc vừa là nguồn runtime.
+`src/components/app-shell.tsx` ghép các thành phần dùng chung; `app-sidebar.tsx`, `app-header.tsx`, `app-status-bar.tsx` và `theme-provider.tsx` giữ phần trình bày/ưu tiên giao diện. `src/lib/navigation.ts` là registry điều hướng và chứa `moduleVisibility`; `getVisibleNavigationSections()` lọc cùng registry cho Sidebar desktop/mobile, còn `dashboardModules` được suy ra từ các mục đã lọc. Chuyển giá trị visibility về `true` để bật lại module. Hidden/Inactive routes vẫn tồn tại và không được gán vào Coming Soon. Design tokens và media rules nằm trong `src/app/globals.css`. `src/lib/project-metadata.ts` lấy App Version từ package metadata và định nghĩa nhãn JSON Template Standard V13.
+
+`actions.ts` đang gánh đọc template, phân loại URL, chọn rule, đổi VLAN/interface, đặt tên, sửa logo và serialize. `compare-actions.ts` giữ nguyên Server Action legacy và regression contract; route Compare hiện không gọi action này. `definitions.ts` chỉ mô tả một phần schema; phần lớn thao tác JSON dùng `any`. `public/templates` vừa là dữ liệu cấu hình gốc vừa là nguồn runtime.
+
+## 1.2 Shared Template Catalog
+
+```text
+public/templates/*.json ──(read-only scan)──┐
+config/template-catalog.settings.json ─────┼─ scripts/template-catalog.mjs
+config/template-catalog.state.json ─────────┘          │
+                                                       ├─ public/templates/index.json
+                                                       ├─ TITAN Configurator
+                                                       ├─ Advanced JSON Compare / Ateme
+                                                       └─ Template Library (read-only)
+```
+
+- `config/template-catalog.settings.json` là manual source cho Enabled, Display Name, Display Order và chính sách tự bật template mới. Chủ dự án chỉnh file qua source code; website không ghi file này.
+- `config/template-catalog.state.json` lưu SHA-256/revision để phát hiện overwrite, rename và delete. `public/templates/index.json` được sinh, vẫn giữ `templates: string[]` cho compatibility và bổ sung `entries` cùng `configuratorTemplates`.
+- `scripts/template-catalog.mjs` quét JSON đệ quy, bỏ qua index/metadata/schema, xác thực root object/array và từng TITAN Job, phát hiện codecs và tạo metadata; script không sửa nội dung template.
+- `templates` gồm template Enabled/hợp lệ; Configurator lọc thêm `configuratorCompatible`. Template Library hiển thị cả entry Disabled/Invalid để người phụ trách kiểm tra, nhưng chỉ đọc.
+- Standard Profile Library nhận selector từ `getAvailableTemplateEntries()` và drift metadata từ `entries`; không tự scan thư mục hoặc sinh catalog riêng. File template chỉ được fetch để trích xuất whitelisted fields ở browser.
+- Bộ Standard Profile cá nhân lưu snapshot kỹ thuật đã trích xuất trong IndexedDB browser-local. Không có API/Server Action ghi catalog hoặc database cloud; thao tác cá nhân không ảnh hưởng người dùng khác hay source template.
+- `predev` và `prebuild` gọi `templates:sync`; các danh sách selection dùng chung metadata sinh ra. Future modules nên dùng catalog adapter/helper, không tự dò thư mục hoặc tạo catalog riêng.
+- Template mới mặc định Disabled. File bị xóa không được sinh entry runtime; record settings/state cũ có thể giữ lại để bảo toàn lịch sử và thiết lập.
+- App shell không cung cấp API/Server Action ghi catalog. Không dùng localStorage để thay đổi trạng thái chính thức. Authentication vẫn Deferred; không triển khai quản trị web.
+
+## 1.1 Advanced Compare — ranh giới đã triển khai
+
+```text
+Compare page (selection, browser file read, template fetch)
+  ├─ comparison/json-utils.ts   parse limits, JSONPath/value helpers
+  ├─ comparison/diff-engine.ts  pure structured diff and summary
+  ├─ comparison/types.ts        typed JSON, strategy, job, row and report contracts
+  ├─ comparison/job-matching.ts identify, pair and account for TITAN Jobs
+  ├─ components/compare/        mode controls, result views and interactions
+  └─ comparison/export.ts       CSV/JSON report serialization
+
+Standard Profile Library (local, read-only source)
+  ├─ standard-profiles/extractor.ts      whitelisted Job / Track / Variant extraction
+  ├─ standard-profiles/types.ts          strict snapshot/import schema
+  ├─ standard-profiles/drift.ts          hash/revision/rename/missing status
+  ├─ standard-profiles/repository.ts     IndexedDB-only personal persistence
+  ├─ standard-profiles/import-export.ts  bounded JSON import/export
+  └─ components/standard-profile-library.tsx
+```
+
+- User-uploaded files remain in browser memory; no upload API, Server Action or AI flow is used by this route.
+- Template JSON continues to load from existing public catalog paths; storage/access policy was not changed in Phase 4A.
+- Input mode (File vs Template, File vs File or Template vs Template) is independent of comparison strategy.
+- Full JSON Structural is the default and compares the complete root, including every array element, preserving array order. TITAN Job-Aware is an advanced choice; Legacy First Job Only is confined to Advanced Options.
+- Job-Aware first uses stable/normalized name identity, then verified codec plus Track/Variant/Format/Muxer structure. H264/AVC and H265/HEVC aliases are normalized; MPEG-4 remains distinct. Without codec/name evidence, fallback requires meaningful variant/muxer structure and a unique candidate. Bitrate/GOP are not pairing requirements; non-unique or unsupported candidates remain Ambiguous/Unmatched.
+- Objects compare by key independent of insertion order; arrays compare by index. Ignore presets and custom paths are matched as parsed path tokens; `[*]` matches array indices only. Rules filter the already-computed diff and do not alter Job matching or coverage.
+- Job-aware rows preserve separate original Source and Reference paths when paired Jobs have different root indices. Job coverage is based on paired Jobs, not text lines or row count; ignore rules do not change coverage.
+- Input bounds are 10 MiB per file, 200,000 JSON values and depth 128. Results are paginated in the UI; diff rows and exports remain in browser memory. Exports include all paired rows plus unmatched/ambiguous Job status, independent of visible filters.
+- Compare components/utilities do not import or modify Configurator generation, Audit extraction, IP mapping, templates or generated output.
+
+## Standard Profile Library — Phase 4B
+
+- Extractor nhận root object hoặc toàn bộ root array; từ Phase 4C, Smart Audit tái sử dụng trực tiếp extractor thay cho logic Audit cũ vốn chỉ đọc Job/Track/mapping/format đầu tiên.
+- Cấu trúc snapshot giữ quan hệ Job → Video/Audio Track → Variant, cùng muxer profile và các mapping TrackIdx/VariantIdx. Mỗi field technical được lưu dưới trạng thái Known, Missing, Unknown hoặc Not Applicable.
+- Chỉ snapshot các trường nằm trong whitelist như Codec, Bitrate (giữ nguyên raw value/đơn vị nguồn), Rate Control, Frame Rate, GOP, Resolution/Width/Height, audio codec/bitrate/language/PID, logo enabled và output mapping. Không copy nguyên template, Input, Outputs, State, UID hoặc DRM payload.
+- Template Name, Job Name, Content Hash và Revision gắn với nguồn; template được fetch ở browser từ shared catalog. Drift so sánh filename/hash/revision, nhận diện rename duy nhất theo hash; source missing/ambiguous được hiển thị thay vì âm thầm bỏ.
+- Snapshot độc lập với template sau extraction. So sánh source tạo báo cáo diff tạm thời; không auto-refresh/ghi đè snapshot, kể cả status Approved.
+- `standard-profiles/repository.ts` lưu các bộ chuẩn cá nhân trong IndexedDB, chỉ trên browser hiện tại; import JSON kiểm tra schema/giới hạn dung lượng; không có API, Server Action hay localStorage cho catalog hoặc standard sets.
+- Các technical codes không có mapping đáng tin cậy, như Progressive/Interlaced, CPU Tuning và DRM Enabled, được biểu thị Missing/Unknown thay vì suy diễn. Codec-specific audio bitrate branches không áp dụng được đánh dấu Not Applicable; Profile Name không có trong muxer profile hiện khảo sát nên mang trạng thái Missing.
+
+## Audit Profile and retained Smart Audit engines
+
+```text
+Actual JSON upload ── browser File API ── Audit Profile (/audit)
+                                             │
+                                             ├─ comparison/json-utils.ts (bounded JSON parse)
+                                             ├─ standard-profiles/extractor.ts
+                                             ├─ standard-profiles/audit-display.ts (legacy-compatible projection)
+                                             └─ CSV download
+
+Retained Smart Audit engines (UI comparison modes paused)
+  ├─ standard-profiles/extractor.ts
+  ├─ comparison/job-matching.ts
+  ├─ smart-audit/engine.ts
+  └─ smart-audit/export.ts
+```
+
+- `/audit` chỉ cần actual JSON; không tải template catalog, IndexedDB snapshot hay chạy Smart Audit comparison. File được parse tại browser bằng `parseJsonDocument` (10 MiB, 200.000 values, depth 128).
+- Workspace gọi shared `extractStandardProfileJobs` cho root object/array và toàn bộ Jobs/Tracks/Variants/Format Configurations/Muxer Profiles/Track Mappings. `standard-profiles/audit-display.ts` chiếu dữ liệu thành bảng profile/variant tổng hợp, giữ các cột CSV legacy và bổ sung Audio/Output/Format fields.
+- Audit UI có Search, Job/Codec filters, sorting, resize, horizontal scroll và CSV. Bảng giữ output summary (URL/Interface từ nhánh Outputs) để tương thích cột Audit cũ; không đưa Input, credentials, UID, State hoặc DRM keys vào hàng. CSV được tạo cục bộ; người dùng cần rà soát trước khi chia sẻ vì summary có thể chứa thông tin site.
+- Smart Audit matching, coverage, category rules, Saved Standard access và CSV/JSON report engines vẫn được giữ độc lập để tái sử dụng, nhưng Current Template/Saved Standard comparison UI đang tạm hoãn khỏi `/audit`.
+- Extractor giữ raw source values/units; không quy đổi bitrate/GOP/FPS hoặc tạo tolerance. Trường không có path/schema đủ căn cứ tiếp tục Missing/Unknown; codec MPEG-4 không bị suy diễn thành AVC.
 
 ## 2. Luồng dữ liệu/ranh giới tin cậy hiện tại
 
 - Static template được fetch từ chính web app qua URL được dựng từ request headers. Cách này tạo phụ thuộc không cần thiết vào host/proxy config và khiến URL đầu vào cần được kiểm soát chặt.
 - Tên file đi từ client tới server action; hiện chưa có kiểm tra allowlist rõ ràng tại lớp domain.
-- File Compare gửi nguyên văn từ trình duyệt tới server action. File Audit được đọc cục bộ; CSV là file tải xuống do browser tạo.
+- Compare và Audit đọc/parsing/diff/extraction file upload trong browser; không gửi actual JSON tới Server Action hoặc dịch vụ AI. CSV/JSON là file tải xuống do browser tạo.
 - Không thấy xác thực/ủy quyền, database, audit log nghiệp vụ hoặc phân quyền theo site trong source được khảo sát.
 - Các template JSON là dữ liệu có khả năng chứa cấu hình vận hành nhạy cảm; không coi `public/` là vùng lưu trữ kín.
 
@@ -109,13 +202,14 @@ Tên trên là hướng tổ chức mục tiêu; không tạo sẵn thư mục/m
 | Trung bình | Danh sách lựa chọn IP và vị trí logo hardcode ở UI; `valueMap` có dữ liệu lặp giữa nhiều rule; một số nhánh áp dụng URL lặp cách thay placeholder | Dễ lệch giữa UI/rule; thay đổi mapping cần rà soát nhiều nơi. |
 | Trung bình | `getBaseUrl()` và tải template được lặp ở hai server-action files; helper đọc nested path được cài riêng ở Compare và Audit | Dễ drift behavior/error handling; nên hợp nhất sau khi có test characterization. |
 | Trung bình | JSON traversal dùng `any`; interface chỉ bao phủ một phần cấu trúc | Thiếu kiểm tra compile-time, lỗi template có thể thành output sai. |
-| Trung bình | Compare chỉ lấy phần tử đầu nếu JSON là array; so sánh mảng chưa có chính sách semantic/canonicalization | Kết quả không đại diện cho mọi job, có thể khó hiểu với cấu hình array. |
-| Trung bình | Audit ánh xạ profile theo index giữa muxer profile và output; CSV export từ `data` gốc | Có giả định về thứ tự; CSV không phản ánh sorting/filter hiện tại. |
-| Trung bình | UI Audit không có cột PID; logic hiện tại không kiểm tra tính hợp lệ PID | Audit Profile không phải PID validator. |
+| Đã khắc phục Phase 4A.1 | Compare trước đây cắt root array về phần tử đầu ở File vs Template; chưa có Job coverage/matching | Job-aware là mặc định, full structural giữ nguyên toàn cây, Legacy First Job Only có cảnh báo. Ambiguous/unmatched được giữ lại và chặn trạng thái coverage 100%. |
+| Đã khắc phục Phase 4C | Audit cũ chỉ đọc Job/Video Track/mapping/Format Configuration đầu tiên | `/audit` dùng shared extractor để tổng hợp toàn bộ hierarchy; Smart Audit matching engines vẫn độc lập và UI comparison đang tạm hoãn. |
+| Còn giới hạn Audit Profile | Không có validator PID độc lập; Audit hiện là bảng trích xuất, không kiểm định reference | Chưa xác minh tính hợp lệ PID theo quy hoạch/thiết bị; dùng Advanced Compare để đối chiếu JSON. |
+| Còn giới hạn Phase 4C | CPU Tuning, DRM Enabled và Progressive/Interlaced thiếu path mapping đáng tin cậy trong nguồn đã xác thực | Hiển thị Missing/Unknown; không có PASS suy diễn. |
 | Trung bình | Editor `/ateme` không render phần tử object bên trong array; scalar đổi thành string | Không phù hợp với shape template hiện có; không nên coi là editor tổng quát tin cậy. |
-| Thấp | Tên template có khác biệt hoa/thường index-vs-file; label dùng replace case-sensitive | Hiển thị đuôi file hoặc lỗi phân phối ở filesystem phân biệt hoa thường. |
+| Đã khắc phục Phase 2.1 | Filename template catalog từng khác casing; đã đổi casing filename, giữ nguyên nội dung JSON | 18/18 entry chính xác và được kiểm tra bởi regression test/production local smoke test. |
 | Thấp | Genkit/Firebase dependencies và config chưa gắn với luồng sản phẩm đang thấy; README còn starter text | Bề mặt dependency/bảo trì dư thừa và tài liệu nền chưa cập nhật. |
-| Thấp | `next.config.ts` bỏ qua TS/lint khi build; scripts chưa có test | Build không đảm bảo chất lượng type/lint; regression khó phát hiện. |
+| Đã khắc phục Phase 2.1 | Build trước đây bỏ qua TS/lint; chưa có regression script | Build hiện chạy lint/type validation; có regression suite Golden Master cơ bản, nhưng chưa có browser e2e cho mọi chức năng. |
 
 Rủi ro CSV: trường lấy từ JSON không tin cậy có thể được Excel/ứng dụng bảng tính diễn giải như công thức. Nếu mở rộng export, cần escaping theo threat model và test an toàn.
 
@@ -124,3 +218,12 @@ Shared chart primitive hiện tạo CSS bằng `dangerouslySetInnerHTML` từ `C
 ## 7. Lộ trình chuyển đổi an toàn
 
 Thực hiện theo các gate trong [ROADMAP.md](ROADMAP.md): trước tiên đặc tả hành vi/contract, sau đó kiểm thử characterization; chỉ refactor khi người phụ trách duyệt. Mỗi bước phải chứng minh JSON generated trước/sau tương đương cho các trường không được phép đổi.
+
+## 8. UI Foundation đã triển khai
+
+- Shared UI/App Shell áp dụng trên tất cả App Router pages, giữ nguyên route nghiệp vụ cũ.
+- Navigation/module registry tách cấu hình route hoạt động, external checklist, legacy route và mục Coming Soon.
+- `moduleVisibility` trong `src/lib/navigation.ts` là cấu hình source-code duy nhất cho việc ẩn/hiện Configurator, Compare, Audit, Template Library, Standard Profile Library, Ateme Editor và Checklist. Navigation và Dashboard đều lấy danh sách đã lọc từ registry; visibility không lưu ở localStorage.
+- Theme state lưu bằng cookie `theme`; trạng thái sidebar dùng cookie `sidebar_state`. Đây chỉ là tùy chọn UX, không phải cơ chế authentication/authorization.
+- Dashboard lấy số lượng template từ catalog import ở server component; phiên bản app lấy từ `package.json`. Nhãn V13 là chuẩn dự án, không được suy diễn từ `ApiVersion`.
+- Audit Profile chỉ trích xuất/tổng hợp; các Smart Audit engines được giữ độc lập. Compare/Audit không thay đổi Configurator generation, JSON đầu ra, templates, IP mapping hoặc codec/PID business logic.

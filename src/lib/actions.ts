@@ -1,36 +1,25 @@
 'use server';
 
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { ConfiguratorValues, TitanJson } from './definitions';
-import { headers } from 'next/headers';
 import ipMappingRules from './ip-mapping-rules.json';
+import { getConfiguratorTemplateEntries, parseTemplateCatalog } from './template-catalog';
+import { fetchTemplateFile } from './server-template';
 
-// Helper to get base URL
-async function getBaseUrl() {
-  const heads = headers();
-  const protocol = heads.get('x-forwarded-proto') || 'http';
-  const host = heads.get('host');
-  return `${protocol}://${host}`;
-}
-
-export async function getTemplateFileNames(): Promise<string[]> {
-  try {
-    const baseUrl = await getBaseUrl();
-    const response = await fetch(`${baseUrl}/templates/index.json`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`Failed to fetch template index: ${response.statusText}`);
-    const data = await response.json();
-    return data.templates?.filter((t: string) => !t.toLowerCase().endsWith('index.json')) || [];
-  } catch (error) {
-    console.error('Error fetching template file names:', error);
-    return [];
-  }
+export async function getTemplateOptions(): Promise<Array<{ value: string; label: string }>> {
+  const catalogPath = path.join(process.cwd(), 'public', 'templates', 'index.json');
+  const catalogJson = JSON.parse(await readFile(catalogPath, 'utf8')) as unknown;
+  const catalog = parseTemplateCatalog(catalogJson);
+  return getConfiguratorTemplateEntries(catalog).map((entry) => ({
+    value: entry.filename,
+    label: entry.displayName,
+  }));
 }
 
 async function getTemplateContent(templateName: string): Promise<any> {
   try {
-    const baseUrl = await getBaseUrl();
-    const response = await fetch(`${baseUrl}/templates/${templateName}`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`Template file not found: ${templateName}`);
-    return await response.json();
+    return await fetchTemplateFile(templateName, 'configurator');
   } catch (error) {
     console.error(`Error fetching template content for ${templateName}:`, error);
     throw new Error(`Failed to load template: ${templateName}`);

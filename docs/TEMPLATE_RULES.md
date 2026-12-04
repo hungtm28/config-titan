@@ -9,18 +9,20 @@
 
 ## 2. Danh mục và shape
 
-- Nguồn danh sách: `public/templates/index.json`; file cấu hình nằm trong `public/templates/`.
+- File template nằm trong `public/templates/`; thiết lập hiển thị chính thức nằm trong `config/template-catalog.settings.json`.
+- `public/templates/index.json` là catalog runtime được đồng bộ, giữ `templates: string[]` tương thích với danh sách cũ và bổ sung metadata entries.
+- Chạy `npm.cmd run templates:sync`; lệnh này tự chạy trước dev/build. Sync chỉ đọc template files, không sửa nội dung JSON.
 - Danh mục hiện có 18 JSON cấu hình, có root dạng array. Một số file chứa nhiều job trong array, số khác chứa một job.
 - Shape thường gặp gồm `Name`, `Device.Template`, `Input`, `Outputs`, `Tracks`, `FormatConfigurations`, `TSMuxer` và `State`; không phải field nào cũng đồng nhất giữa các file.
 - Mỗi template có nhiều profile/track/output. Không giả định mọi template cùng số lượng hoặc cùng index mapping.
-- Có khác biệt hoa/thường giữa một tên trong catalog và tên file tương ứng. Windows hiện tại resolve được, nhưng môi trường phân biệt hoa-thường có thể không.
+- Filename catalog đã được đồng bộ casing với file thực tế trong Phase 2.1; 18/18 URL trả HTTP 200 trong production server local. Giữ kiểm tra casing chính xác để tránh tái phát trên filesystem phân biệt hoa/thường. Xem [BASELINE_VALIDATION.md](BASELINE_VALIDATION.md).
 - Đọc file trong repository cần được thực hiện có kiểm soát; không dán nội dung template nguyên bản vào tài liệu, issue công khai, prompt ngoài phạm vi hoặc log.
 
 ## 3. Luồng tạo JSON hiện tại
 
 `src/lib/actions.ts` là nguồn hành vi:
 
-1. Nạp template theo filename từ `values.template`.
+1. Nạp template theo filename từ `values.template`; UI chỉ đưa template Enabled/hợp lệ/tương thích từ shared catalog vào danh sách.
 2. Xác định merged template từ các marker trong tên file và xác định variant A/B từ tên.
 3. Với từng entry của root array, thu thập các IP đầu vào để giữ nguyên URL thuộc danh sách `Input[].IPInputList`.
 4. Dựng tên job mới bằng site + tên template + output + codec suy từ tên item. Nếu tên file thuộc nhóm EPL thì thêm prefix EPL.
@@ -33,6 +35,8 @@
 11. Serialize cả JSON bằng indent 2 và trả về client.
 
 Không có bước validate toàn bộ schema thiết bị hay kiểm tra hậu điều kiện trước khi tải.
+
+Template catalog validation không thay thế validation đầy đủ schema thiết bị. Root object một Job có thể được nhận diện và dùng bởi công cụ đọc, nhưng chỉ root array tương thích với luồng generation hiện tại mới xuất hiện trong Configurator.
 
 ## 4. Quy tắc IP/URL và interface đang khai báo
 
