@@ -1,0 +1,90 @@
+import type { DeviceRole, Event, GeneratedTopology, TopologyNode, TopologyTemplate } from '../domain/models';
+import { topologyTemplates } from '../domain/template-rules';
+
+export const roleSequence: DeviceRole[] = ['signal-source', 'contribution', 'decoder', 'processor', 'encoder', 'transcoder', 'origin', 'distribution', 'unknown'];
+
+export function selectTopologyTemplate(event: Event, templates = topologyTemplates): TopologyTemplate | undefined {
+  return templates.find((template) => template.matchKinds.includes(event.contributionType));
+}
+
+export function generateTopology(event: Event, generatedAt: string): GeneratedTopology {
+  const template = selectTopologyTemplate(event);
+  const allocations = event.allocations.filter((allocation) =>
+    allocation.deviceCandidates.length > 0 && allocation.role !== 'unknown',
+  );
+  const nodes: TopologyNode[] = allocations.flatMap((allocation, allocationIndex) =>
+    allocation.deviceCandidates.map((candidate, candidateIndex) => {
+      const semanticKey = `${allocation.role}:${allocation.branch}:${allocationIndex + 1}:${candidateIndex + 1}`;
+      return {
+        id: `${event.id}:${semanticKey}`,
+        eventId: event.id,
+        semanticKey,
+        role: allocation.role,
+        kind: allocation.kind,
+        label: candidate.name,
+        signalReference: allocation.kind === 'signal-source' ? candidate.name : undefined,
+        protocol: allocation.kind === 'signal-source'
+          ? /srt/i.test(candidate.name)
+            ? 'srt'
+            : /udp/i.test(candidate.name) || /^(?:22[4-9]|23\d)\./.test(candidate.name)
+              ? 'udp'
+              : 'other'
+          : undefined,
+        port: allocation.kind === 'signal-source' ? Number(candidate.name.match(/:(\d+)(?:\D|$)/)?.[1]) || undefined : undefined,
+        vlan: allocation.kind === 'signal-source' ? candidate.name.startsWith('9.') ? 62 : candidate.name.startsWith('10.') ? 50 : undefined : undefined,
+        deviceId: candidate.deviceId,
+        managementIp: candidate.managementIp,
+        site: candidate.site,
+        jobId: allocation.jobCandidates[0]?.name,
+        jobIds: allocation.jobCandidates.length > 0
+          ? allocation.jobCandidates.map((job) => job.name)
+          : undefined,
+        branch: allocation.branch,
+        origin: 'generated',
+        evidence: allocation.sourceCoordinate,
+        connectionConfidence: 'inferred',
+        verificationState: 'unverified',
+        stateSource: 'none',
+        state: 'unknown',
+        placeholder: false,
+      };
+    }),
+  );
+
+  const edges = roleSequence.slice(0, -1).flatMap((fromRole, roleIndex) => {
+    const fromNodes = nodes.filter((node) => node.role === fromRole);
+    const nextRole = roleSequence.slice(roleIndex + 1).find((role) => nodes.some((node) => node.role === role));
+    if (!nextRole || fromNodes.length === 0) return [];
+    const toNodes = nodes.filter((node) => node.role === nextRole);
+    return fromNodes.flatMap((from) => toNodes
+      .filter((to) => from.branch === 'unknown' || to.branch === 'unknown' || from.branch === to.branch)
+      .map((to, index) => ({
+      id: `${event.id}:edge:${from.id}:${to.id}:${index}`,
+      eventId: event.id,
+      semanticKey: `${from.role}->${to.role}:${index}`,
+      from: from.id,
+      to: to.id,
+      origin: 'generated' as const,
+      evidence: 'Checklist planning sequence',
+      connectionConfidence: 'inferred' as const,
+      verificationState: 'unverified' as const,
+      stateSource: 'none',
+      state: 'unknown' as const,
+      placeholder: false,
+    })));
+  });
+
+  const jobNames = event.allocations.flatMap((allocation) => allocation.jobCandidates.map((job) => job.name));
+  return {
+    eventId: event.id,
+    templateId: template?.id ?? null,
+    generatedAt,
+    revision: `${event.sourceFingerprint}:mapped-v2`,
+    nodes,
+    edges,
+    warnings: [
+      ...(nodes.length === 0 ? ['No device allocation found for this event.'] : []),
+      ...(jobNames.length === 0 && nodes.length > 0 ? ['Job not identified; device allocation is still available.'] : []),
+    ],
+  };
+}

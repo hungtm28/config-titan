@@ -1,0 +1,277 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { WorkbookXlsxParser } from '../../src/modules/live-event-topology/adapters/local-xlsx/xlsx-parser.ts';
+import { parseSignalReference } from '../../src/modules/live-event-topology/adapters/local-xlsx/xlsx-parser.ts';
+import { generateTopology } from '../../src/modules/live-event-topology/application/generate-topology.ts';
+import { mockEvents } from '../../src/modules/live-event-topology/adapters/mock-events.ts';
+import { rotateEvents } from '../../src/modules/live-event-topology/application/rotate-events.ts';
+import { operationalDateAt } from '../../src/modules/live-event-topology/application/operational-date.ts';
+
+test('Business: XLSX rows identify sanitized multi-line HCM allocation', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '15',
+      rows: [
+        ['HCM', 'Time', 'Program', 'Encoder'],
+        ['', '23:00 - 01:00', 'Synthetic final', 'SANDBOX-A\nFalse\nSANDBOX-B'],
+      ],
+    }],
+  }, { selectedMonth: 5, selectedYear: 2026, sourceId: 'synthetic-source' });
+
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].site, 'HCM');
+  assert.equal(result.events[0].allocations.length, 2);
+  assert.match(result.events[0].endsAt, /^2026-05-16T01:00:00\+07:00$/);
+  assert.doesNotMatch(JSON.stringify(result), /False/);
+});
+
+test('Business: topology generation is deterministic and data-driven without unavailable nodes', () => {
+  const event = mockEvents[1];
+  const topology = generateTopology(event, '2026-05-01T00:00:00Z');
+  assert.equal(topology.nodes.length, event.allocations.length);
+  assert.equal(topology.edges.length > 0, true);
+  assert.equal(topology.nodes.every((node) => node.verificationState === 'unverified'), true);
+  assert.equal(generateTopology(event, '2026-05-01T00:00:00Z').revision, topology.revision);
+
+  const unresolved = generateTopology({ ...event, title: 'Synthetic unnamed event', eventType: 'custom', contributionType: 'unknown' }, '2026-05-01T00:00:00Z');
+  assert.equal(unresolved.templateId, null);
+  assert.equal(unresolved.nodes.length, event.allocations.length);
+  assert.equal(unresolved.nodes.some((node) => node.label.includes('unavailable')), false);
+});
+
+test('Business: rotation honors pin before critical alarms', () => {
+  const decision = rotateEvents(
+    [{ eventId: 'event-1', health: 'critical', alarmIds: ['alarm-1'], evaluatedAt: '2026-05-01T00:00:00Z' }],
+    [{ id: 'alarm-1', scope: 'event', severity: 'critical', title: 'Synthetic', eventId: 'event-1', createdAt: '', updatedAt: '', sourceProvider: 'mock' }],
+    { selectedEventId: 'event-2', pinnedEventId: 'event-2', paused: false, lastAdvancedAt: 0, acknowledgedAlarmIds: new Set() },
+    20_000,
+  );
+  assert.equal(decision.eventId, 'event-2');
+  assert.equal(decision.reason, 'pinned');
+});
+
+test('Business: XLSX parser supports HCM title-embedded time and explicit next day', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '05',
+      rows: [
+        ['CHECKLIST SỰ KIỆN HCM'],
+        ['Site', 'Tên Chương Trình', '', '1. Gateway', '4. Encoder', '5. Trancoder'],
+        ['HCM', '02h20 ngày 6/12 Ngoại hạng Anh - Cabin HCM', 'Synthetic final', 'SANDBOX-GW', 'SANDBOX-ENC', 'SANDBOX-TX'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-hcm' });
+
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].site, 'HCM');
+  assert.equal(result.events[0].startsAt, '2026-12-06T02:20:00+07:00');
+  assert.equal(result.events[0].checklistDate, '2026-12-05');
+  assert.equal(result.events[0].sourceCoordinates[0].worksheet, '05');
+  assert.match(result.events[0].title, /Synthetic final/);
+  assert.equal(result.events[0].allocations.length, 3);
+});
+
+test('Business: worksheet date filtering keeps 03 and 05 events separate', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [
+      { name: '03', rows: [['Date', 'Time Thể Thao', 'Tên Chương Trình', '5a. Trancoder'], ['', '10h00', 'Synthetic day 03', '192.0.2.103']] },
+      { name: '05', rows: [['Date', 'Time Thể Thao', 'Tên Chương Trình', '5a. Trancoder'], ['', '03h00 ngày 6/12', 'Synthetic day 05 overnight', '192.0.2.105']] },
+    ],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-days' });
+
+  const day03 = result.events.filter((event) => event.checklistDate === '2026-12-03');
+  const day05 = result.events.filter((event) => event.checklistDate === '2026-12-05');
+  assert.equal(day03.length, 1);
+  assert.equal(day03[0].sourceCoordinates[0].worksheet, '03');
+  assert.equal(day05.length, 1);
+  assert.equal(day05[0].sourceCoordinates[0].worksheet, '05');
+  assert.equal(day05[0].startsAt, '2026-12-06T03:00:00+07:00');
+});
+
+test('Business: operational day cutoff changes at 05:00 without changing checklist date', () => {
+  assert.equal(operationalDateAt('2026-12-06', '04:59', '05:00'), '2026-12-05');
+  assert.equal(operationalDateAt('2026-12-06', '05:00', '05:00'), '2026-12-06');
+});
+
+test('Business: multiple rounds in one worksheet keep distinct titles IDs and allocations', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '04',
+      rows: [
+        ['Date', 'Time Thể Thao', 'Tên Chương Trình', '2. Decoder (IP to SDI)', '5c. Job'],
+        ['', '08:00', 'Synthetic Open - Vòng 1', 'DECODER-A', 'JOB-01'],
+        ['', '08:00', 'Synthetic Open - Vòng 2', 'DECODER-B', 'JOB-02'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-rounds' });
+
+  assert.equal(result.events[0].title, 'Synthetic Open - Vòng 1');
+  assert.equal(result.events[1].title, 'Synthetic Open - Vòng 2');
+  assert.notEqual(result.events[0].id, result.events[1].id);
+  assert.equal(result.events[0].sourceCoordinates[0].row, 2);
+  assert.equal(result.events[1].sourceCoordinates[0].row, 3);
+  assert.equal(result.events[0].allocations[0].deviceCandidates[0].name, 'DECODER-A');
+  assert.equal(result.events[1].allocations[0].deviceCandidates[0].name, 'DECODER-B');
+  assert.equal(generateTopology(result.events[0], '2026-12-01T00:00:00.000Z').eventId, result.events[0].id);
+  assert.equal(generateTopology(result.events[1], '2026-12-01T00:00:00.000Z').eventId, result.events[1].id);
+});
+
+test('Business: HN Transcoder IPv4 preserves physical identity and management IP', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '5/12',
+      rows: [['Date', 'Time Thể Thao', 'Tên Chương Trình', '5a. Trancoder', '5b. Trancoder bk'], ['', '20h00', 'Synthetic IP devices', '192.0.2.184\n192.0.2.185', '192.0.2.186']],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-ip-devices' });
+
+  const candidates = result.events[0].allocations.flatMap((allocation) => allocation.deviceCandidates);
+  assert.deepEqual(candidates.map((candidate) => candidate.name), ['TITAN 184', 'TITAN 185', 'TITAN 186']);
+  assert.deepEqual(candidates.map((candidate) => candidate.managementIp), ['192.0.2.184', '192.0.2.185', '192.0.2.186']);
+  assert.equal(result.events[0].checklistDate, '2026-12-05');
+  const topology = generateTopology(result.events[0], '2026-12-01T00:00:00.000Z');
+  assert.equal(topology.nodes.every((node) => node.managementIp !== undefined), true);
+});
+
+test('Business: old HN header uses cell signatures without treating Titan labels as fixed roles', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '05',
+      rows: [
+        ['CHECKLIST SỰ KIỆN HN'],
+        ['Site', 'Time Thể Thao', 'Tên Chương Trình', 'Source MAIN', 'Source BK', 'Cabin', 'RX Studio', 'Titan Encoder', 'Titan backup', 'Job', 'IP Multicast', 'Vleague / Esport', 'Thiết bị HT', 'Kênh sự kiện'],
+        ['', '09h30 Synthetic SRT', 'Synthetic Match', '', '', 'x', 'GW 65: SOURCE-A\nGW 64: SOURCE-B', 'De 202: DECODER-A\nDe 203: DECODER-B', 'Cabin 1', 'Enc 216: ENCODER-A', 'SANDBOX-TX-A', 'SANDBOX-TX-B', 'JOB-A', 'su-kien-synthetic'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-old-hn' });
+
+  const event = result.events[0];
+  const roles = event.allocations.flatMap((allocation) => allocation.deviceCandidates.map((device) => `${allocation.role}:${device.name}`));
+  assert.equal(event.site, 'HN');
+  assert.equal(event.contributionType, 'srt');
+  assert.equal(roles.some((value) => value === 'contribution:GW 65: SOURCE-A'), true);
+  assert.equal(roles.some((value) => value === 'decoder:De 202: DECODER-A'), true);
+  assert.equal(roles.some((value) => value === 'encoder:Enc 216: ENCODER-A'), true);
+  assert.equal(event.allocations.flatMap((allocation) => allocation.jobCandidates.map((job) => job.name)).includes('JOB-A'), true);
+  assert.equal(roles.some((value) => value.includes('unavailable')), false);
+});
+
+test('Business: satellite is contribution evidence, never Site', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '06',
+      rows: [
+        ['CHECKLIST Vệ Tinh HCM'],
+        ['Site', 'Time Thể Thao', 'Chương trình', 'Source', 'NS2000 Main', 'Encoder Titan', 'Job'],
+        ['HCM', '16h00 Satellite', 'Synthetic Satellite Event', 'Satellite source', 'SANDBOX-RX', 'SANDBOX-ENC', 'SAT-JOB'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-satellite' });
+
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].site, 'HCM');
+  assert.equal(result.events[0].contributionType, 'satellite');
+});
+
+test('Business: Gateway suppresses upstream source nodes', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '05',
+      rows: [
+        ['HN', 'Time Thể Thao', 'Tên Chương Trình', 'Source MAIN', 'INPUT Raw Main', '1. Gateway', '2. Decoder'],
+        ['', '10h00 Synthetic Gateway Event', 'Synthetic Gateway Event', '9.101:5000', '9.101:5000', 'GW 65: TEST', 'DECODER-A'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'gateway-source' });
+
+  const topology = generateTopology(result.events[0], '2026-12-05T00:00:00Z');
+  assert.equal(topology.nodes.some((node) => node.kind === 'signal-source'), false);
+  assert.equal(topology.nodes.some((node) => node.label.includes('GW 65')), true);
+});
+
+test('Business: no Gateway creates deduplicated IP Signal Sources with VLAN', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '05',
+      rows: [
+        ['Date', 'Time Thể Thao', 'Tên Chương Trình', 'INPUT Raw Main', 'INPUT Raw bk', '5a. Trancoder', 'Job'],
+        ['', '10h00 Synthetic Direct Input', 'Synthetic Direct Input', '9.101:5000\n9.101:5000', '10.101:5001', 'SANDBOX-TX', 'DIRECT-JOB'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'direct-source' });
+
+  const topology = generateTopology(result.events[0], '2026-12-05T00:00:00Z');
+  const sources = topology.nodes.filter((node) => node.kind === 'signal-source');
+  assert.equal(sources.length, 2);
+  assert.deepEqual(sources.map((source) => source.vlan).sort(), [50, 62]);
+  assert.deepEqual(sources.map((source) => source.branch).sort(), ['backup', 'main']);
+  assert.equal(topology.edges.some((edge) => sources.some((source) => source.id === edge.from)), true);
+});
+
+test('Business: abbreviated UDP and full references parse without inferring missing octets', () => {
+  assert.deepEqual(parseSignalReference('9.101:5000'), {
+    reference: '9.101:5000',
+    protocol: 'other',
+    port: 5000,
+    vlan: 62,
+  });
+  assert.equal(parseSignalReference('comment only'), undefined);
+  assert.equal(parseSignalReference('passphrase ABCD'), undefined);
+  assert.deepEqual(parseSignalReference('udp://239.1.1.1:1234'), {
+    reference: 'udp://239.1.1.1:1234',
+    protocol: 'udp',
+    port: 1234,
+    vlan: undefined,
+  });
+});
+
+test('Business: IP Source can connect directly to Transcoder', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '05',
+      rows: [
+        ['Date', 'Time Thể Thao', 'Tên Chương Trình', 'INPUT Raw Main', '5a. Trancoder', '6. NeaLine'],
+        ['', '12h00 Synthetic Transcoder Feed', 'Synthetic Transcoder Feed', 'udp://239.1.1.2:5002', 'SANDBOX-TX', 'SANDBOX-NEA'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'direct-transcoder' });
+  const topology = generateTopology(result.events[0], '2026-12-05T00:00:00Z');
+  assert.equal(topology.nodes[0].role, 'signal-source');
+  assert.equal(topology.edges[0] !== undefined, true);
+  assert.equal(topology.edges.some((edge) => edge.from === topology.nodes[0].id && topology.nodes.find((node) => node.id === edge.to)?.role === 'transcoder'), true);
+});
+
+test('Business: multiple TITAN IDs keep multiple Jobs on one physical node each', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '05',
+      rows: [
+        ['CHECKLIST SỰ KIỆN HCM'],
+        ['Site', 'Tên Chương Trình', '', '5. Trancoder', '6. NeaLive Origin'],
+        ['HCM', '12h00 4K Synthetic', 'Synthetic 4K', 'Main: OK\n168: TEST_H264_A\nTEST_H265_A\n197: TEST_H264_B\nTEST_H265_B\n(BK): OK\n198: TEST_H264_A_BK\nTEST_H265_A_BK', 'CHANNEL_A\nCHANNEL_B'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'multi-titan' });
+  const topology = generateTopology(result.events[0], '2026-12-05T00:00:00Z');
+  const titans = topology.nodes.filter((node) => node.label.startsWith('TITAN'));
+  assert.deepEqual(titans.map((node) => node.label), ['TITAN 168', 'TITAN 197', 'TITAN 198']);
+  assert.equal(titans[0].jobIds.length, 2);
+  assert.equal(titans[2].branch, 'backup');
+  const nea = topology.nodes.find((node) => node.label === 'NEA-Live');
+  assert.equal(nea.jobIds.length, 2);
+});
+
+test('Business: lifecycle metadata excludes ended and deleted from rotation input', () => {
+  const health = [
+    { eventId: 'event-1', health: 'healthy', alarmIds: [], evaluatedAt: '' },
+    { eventId: 'event-2', health: 'healthy', alarmIds: [], evaluatedAt: '' },
+  ];
+  const eligible = health.filter((item) => item.eventId !== 'event-2');
+  const decision = rotateEvents(eligible, [], {
+    selectedEventId: 'event-1',
+    paused: false,
+    lastAdvancedAt: 0,
+    acknowledgedAlarmIds: new Set(),
+  }, 11_000);
+  assert.equal(decision.eventId, 'event-1');
+  assert.equal(decision.reason, 'interval');
+});

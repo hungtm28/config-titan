@@ -32,6 +32,7 @@ export const moduleVisibility = {
   standardProfileLibrary: false,
   atemeEditor: false,
   checklist: true,
+  liveEventTopology: true,
 } as const;
 
 export type ModuleVisibilityKey = keyof typeof moduleVisibility;
@@ -120,6 +121,16 @@ const standardProfileLibraryItem: NavigationItem = {
   visibilityKey: 'standardProfileLibrary',
 };
 
+const liveEventTopologyItem: NavigationItem = {
+  label: 'Live Event Topology',
+  href: '/topology',
+  kind: 'route',
+  icon: Network,
+  description: 'Monitor event signal topology, alarms and simulation scenarios.',
+  showOnDashboard: true,
+  visibilityKey: 'liveEventTopology',
+};
+
 const plannedItems: NavigationItem[] = [
   { label: 'Debug Package Analyzer', kind: 'planned', icon: FileSearch },
   { label: 'Log Analyzer', kind: 'planned', icon: Activity },
@@ -169,6 +180,7 @@ export const moduleNavigationSections: NavigationSection[] = [
   {
     title: 'Operations',
     items: [
+      liveEventTopologyItem,
       {
         label: 'Checklist',
         href: 'https://docs.google.com/spreadsheets/d/1Mo2DWSS1_Av0M-4y6fEiuJW28_rEhL8stT5RWJCDN18/edit?gid=113131217#gid=113131217',

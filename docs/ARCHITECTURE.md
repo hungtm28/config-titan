@@ -240,3 +240,76 @@ Thực hiện theo các gate trong [ROADMAP.md](ROADMAP.md): trước tiên đ�
 - Theme state lưu bằng cookie `theme`; trạng thái sidebar dùng cookie `sidebar_state`. Đây chỉ là tùy chọn UX, không phải cơ chế authentication/authorization.
 - Dashboard lấy số lượng template từ catalog import ở server component; phiên bản app lấy từ `package.json`. Nhãn V13 là chuẩn dự án, không được suy diễn từ `ApiVersion`.
 - Audit Profile chỉ trích xuất/tổng hợp; các Smart Audit engines được giữ độc lập. Compare/Audit không thay đổi Configurator generation, JSON đầu ra, templates, IP mapping hoặc codec/PID business logic.
+
+## 9. Phase 6A - Live Event Topology architecture proposal
+
+Phase 6A là khảo sát và thiết kế cho Live Event Topology; chưa có implementation hoặc dependency mới. Báo cáo đầy đủ tại [LIVE_EVENT_TOPOLOGY_PHASE6A.md](LIVE_EVENT_TOPOLOGY_PHASE6A.md).
+
+Kiến trúc module đề xuất tách:
+
+```text
+Checklist Source Adapter
+  -> XLSX Parser / Event Discovery
+  -> Device + Job Mapping
+  -> Topology Template Engine
+  -> Topology Generator
+  -> Manual Override Manager
+  -> Monitoring Wall
+       ├─ Device State Provider
+       ├─ Signal State Provider
+       ├─ Alarm Engine
+       └─ Event Rotation Engine
+```
+
+Các boundary bắt buộc:
+
+- Source snapshot, generated topology và manual overrides là ba lớp dữ liệu độc lập.
+- Checklist, XLSX bytes, credential, IP/VLAN và source notes nhạy cảm không vào client/public bundle, log hoặc fixture.
+- `LocalXlsxEventProvider` và `MockDeviceProvider` là ưu tiên đầu của Phase 6B; Google Drive/Sheets chỉ đọc sau khi auth, retention và security policy được duyệt.
+- Google Drive native Sheets và XLSX trên Drive cần adapter khác nhau; file source không được hardcode theo ID trong business logic.
+- Link suy ra từ planning phải phân biệt với link được live API xác minh. Không dùng trạng thái xanh khi chưa có state provider.
+- Physical Device ID và Event Job ID không đồng nhất; device state được chia sẻ giữa Event, còn Job/Signal alarm giữ scope riêng.
+- `@xyflow/react` chỉ là ứng cử viên topology library; chưa được duyệt hoặc thêm dependency trong Phase 6A.
+
+Các model ban đầu gồm `ChecklistSource`, `SourceSnapshot`, `Event`, `EventAllocation`, `Device`, `DeviceRole`, `Job`, `TopologyTemplate`, `TopologyNode`, `TopologyEdge`, `ManualOverride`, `MappingConflict`, `DeviceState`, `SignalState`, `Alarm` và `EventHealth`.
+
+Checklist thực tế và editor cũ chưa được xác minh: Google Drive yêu cầu đăng nhập trong môi trường khảo sát; website editor tham chiếu chỉ hiện được màn hình nhập tên và source chưa tồn tại trong workspace. Phase 6B phải bắt đầu từ workbook/fixture đã khử nhạy cảm và source/license editor cũ, không suy schema hoặc reuse từ giao diện công khai.
+
+### Phase 6B đã triển khai
+
+- Quyết định tái sử dụng editor cũ bị hủy; Topology Editor mới được xây bằng `@xyflow/react`.
+- Route hoạt động gồm `/topology`, `/topology/editor` và `/topology/settings`.
+- `read-excel-file` đọc workbook ở browser; import hỗ trợ các block HN/HCM/Satellite, thời gian dạng `08h00`, date trong title và nội dung đa dòng. Workbook bytes và Event import không được ghi LocalStorage.
+- `LocalStorage` trong prototype chỉ lưu settings non-secret, layout position, manual node/edge và history cục bộ. Không lưu credential hoặc raw workbook.
+- Nếu tab còn mở và đã chọn file XLSX, “Đồng bộ ngay” xử lý lại file trong memory; scheduler browser kiểm tra lúc 05:00 `Asia/Ho_Chi_Minh`. Đồng bộ nền khi tab đóng vẫn cần server job.
+- Module giữ provider boundary cho Event, Device và Signal; Phase 6B chỉ dùng Local XLSX và Mock/Simulation provider.
+
+### Phase 6B.1 - sửa mapping và rendering
+
+- XLSX parser đổi từ một header dùng xuyên sheet sang state machine theo block: HN, HCM và Satellite.
+- Site chỉ nhận `HN`, `HCM` hoặc `Unknown`; Satellite được giữ riêng dưới `contributionType`.
+- Header quyết định mapping cột. Chỉ hai schema cũ `RX Studio / Titan Encoder / Titan backup / Job` dùng thêm content signature đã xác minh (`GW`, `De`, `Cabin`, `Enc`) để phân vai trò.
+- Credential, BISS, raw network address và route detail không tạo node label. Các giá trị chưa đủ căn cứ được ẩn dưới generic role hoặc Mapping Warning.
+- Generator hoàn toàn data-driven: không tạo placeholder cho role không có trong allocation; thiếu Job không làm mất node thiết bị.
+- Monitoring Wall và Editor dùng chung `TopologyFlow`/`topologyToFlow`. Canvas có React Flow provider, kích thước cố định, fit view và empty state.
+- LocalStorage chỉ lưu layout và topology override đã sanitize; workbook/Event import tiếp tục chỉ tồn tại trong memory.
+- Workspace cung cấp `saveTopology()` để Editor lưu override và Monitoring Wall nhận phiên bản đã chỉnh sửa ngay trong cùng session.
+
+### Phase 6B.2 - Signal Source khi không dùng Gateway
+
+- `EventAllocation`/`TopologyNode` phân biệt `device` và `signal-source`.
+- Source `IP/Port/VLAN/URL` chỉ trở thành logical node khi Event không có Gateway hoặc Gateway content signature đã xác minh.
+- Khi Gateway tồn tại, Source Data và Raw Input chỉ là metadata tiềm năng; không tạo node trước Gateway.
+- Parser hỗ trợ IPv4, IP:Port, multicast, UDP/SRT/RTP URL và reference rút gọn `9.xxx`, `10.xxx`.
+- `9.xxx` map VLAN 62 và `10.xxx` map VLAN 50 theo ngữ cảnh source column. Không bổ sung octet để suy diễn full IP.
+- Signal source dedupe theo reference, branch và VLAN; không gộp hai source cùng reference nhưng khác vai trò/VLAN.
+- Generator nối source tới role thiết bị kế tiếp thực tế; có thể bỏ qua Decoder/Cabin và nối trực tiếp tới Transcoder/Origin.
+
+### Phase 6B.2 - Event Lifecycle, soft delete và mapping TITAN
+
+- LocalStorage chỉ lưu lifecycle metadata `{ eventId, status, updatedAt }`; workbook, credential và mapping payload không được lưu.
+- Event ID stable theo source/sheet/block/row; re-import cùng workbook áp dụng lại trạng thái ended/deleted thay vì tạo Event mới.
+- `ended`/`deleted` không được tính trong Alarm hoặc Auto Switch. Ended Event vẫn được chọn thủ công, hiển thị OFF theo Event; không điều khiển nguồn điện thiết bị.
+- Delete là soft delete và có restore trong Settings, kể cả khi Event chưa được load lại sau reload.
+- Transcoder cell được nhóm theo physical TITAN ID. Một TITAN node giữ danh sách H264/H265/A/B Jobs; NEA-Live node giữ nhiều Channel.
+- Job continuation line không tạo thiết bị mới; không tạo node từ operation note như `Main: OK` hoặc `(BK): OK`.

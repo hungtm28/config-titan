@@ -18,6 +18,7 @@
 - **Phase 4C final workspace simplification – hoàn tất trên App v0.3.0.** Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi Sidebar, Mobile Navigation và Dashboard; route, catalog/discovery, engines, repository và legacy logic vẫn được giữ. Visibility được bật lại tại `moduleVisibility` trong `src/lib/navigation.ts`.
 - **Phase 5A/5B – Batch Configuration: đã triển khai và được chủ dự án nghiệm thu.** Engine ở Phase 5A; Phase 5B bổ sung giao diện `/batch` đơn giản (Template × IP Type × IP Output × Target Sites), ZIP phân thư mục theo site, retry theo tổ hợp. Không có Excel-like editor, CSV import, Add/Duplicate Row, Bulk Edit hay Channel Name. Xem [BATCH_CONFIGURATION_REPORT.md](BATCH_CONFIGURATION_REPORT.md).
 - Các Phase 4 tiếp theo chưa bắt đầu. Những hạng mục bên dưới vẫn cần được duyệt trước khi triển khai.
+- **Phase 6A - Live Event Topology: khảo sát và thiết kế hoàn tất dưới dạng tài liệu.** Chưa có implementation, route, parser, dependency topology, Google Drive connector hoặc monitoring thật. Xem [LIVE_EVENT_TOPOLOGY_PHASE6A.md](LIVE_EVENT_TOPOLOGY_PHASE6A.md).
 
 ## Nguyên tắc sắp xếp
 
@@ -74,6 +75,80 @@ Thực hiện từng module, mỗi module có owner, data classification, accept
 6. SOP & Checklist và Knowledge Base.
 
 Không mặc định tất cả phải dùng chung server state hay AI. Genkit/Google GenAI chỉ xem xét nếu use case được duyệt, dữ liệu được phép xử lý và có biện pháp không gửi cấu hình nhạy cảm.
+
+## Phase 6 - Live Event Topology (đề xuất, chưa triển khai)
+
+### Phase 6A - Survey & Architecture
+
+- Khảo sát repository, platform capability, Checklist source, editor tham chiếu, data model, provider boundary, override model, UI wireframe và test plan.
+- Checklist yêu cầu đăng nhập nên chưa xác nhận được schema; editor cũ không có source trong workspace nên chưa có bằng chứng tái sử dụng.
+- Chỉ cập nhật tài liệu. Không thay đổi dependency, template, mapping, Golden Master hoặc module hiện hữu.
+
+### Phase 6B - Local parser foundation & topology MVP
+
+- Nhận workbook copy/fixture đã khử nhạy cảm.
+- Xác thực header/date/Event profile, canonical Device/Job glossary và event identity.
+- Đã xây parser XLSX, Event Discovery, Device Mapping, `LocalXlsxEventProvider`, generator và `/topology`, `/topology/editor`, `/topology/settings`.
+- Đã tích hợp `@xyflow/react`, editor mới, Simulation Mode, Monitoring Wall, LocalStorage layout/manual data và auto/critical rotation foundation.
+- Import workbook thực tế đã được kiểm tra ở mức đếm: 130 Event nhận diện theo các sheet trong bản đính kèm; không giữ workbook trong repository/public.
+- Chưa có Google Drive sync, API device hoặc UDP agent. Đồng bộ 05:00 hiện chỉ chạy khi tab có file đã import còn mở; background schedule server là Phase tiếp theo.
+
+### Phase 6B.1 - Mapping & rendering correction
+
+- Đã sửa P0 Monitoring Wall render, fit view và lifecycle khi đổi Event.
+- Đã tách schema HN/HCM/Satellite theo block và sửa role mapping Main/Backup/Job.
+- Đã loại bỏ mặc định Satellite-as-Site và unavailable-node generation.
+- Đã thêm Checklist Mapping Panel và browser verification với workbook local.
+- Chỉ chuyển phase tiếp theo sau khi lint/typecheck/regression/build và browser acceptance không còn lỗi render/mapping.
+
+### Phase 6B.2 - Signal Source without Gateway
+
+- Event có Gateway bắt đầu từ Gateway; Source/Input chỉ là metadata và không sinh source node.
+- Event không có Gateway có thể bắt đầu từ logical IP Signal Source: IPv4, IP:Port, multicast, UDP/SRT/RTP URL và reference `9.xxx`/`10.xxx`.
+- `9.xxx` gắn VLAN 62, `10.xxx` gắn VLAN 50; không bổ sung octet IP.
+- IP Source không được tính là physical device và có trạng thái signal `Unknown`.
+
+### Phase 6B.2 completion - Lifecycle & mapping density
+
+- Monitoring Wall đã có `Đã kết thúc`, Delete, `Mở lại` trực tiếp trên Event Card.
+- Ended Event nằm cuối danh sách, không tham gia Alarm/Auto Switch và hiển thị OFF theo Event.
+- Delete là soft tombstone; restore trong Settings và persistence qua reload/re-import.
+- TITAN transcoder được group theo physical ID; H264/H265/A/B Jobs nằm trong cùng node.
+- NEA-Live được group thành một node với nhiều Channel.
+- Browser acceptance dùng click thực tế cho end/reopen/delete/restore/rotation.
+
+**Gate:** synthetic và sanitized workbook cases được duyệt; ambiguous mapping giữ warning, không suy diễn IP/link.
+
+### Phase 6C - Topology engine & overrides
+
+- Chốt dependency topology sau review license/security.
+- Xây typed template, deterministic generator và Manual Override merge/conflict.
+- Module route vẫn Hidden/Inactive và chỉ dùng local/mock input.
+
+**Gate:** deterministic generation, dedupe, archive, conflict và reset tests đạt.
+
+### Phase 6D - Monitoring Wall & Editor
+
+- Monitor/Edit Mode, topology interactions, Inspector, Simulation Mode, Alarm Engine và Event Rotation.
+- Mặc định Unknown/Not Connected; không hiển thị planning link là verified live.
+- Không ping, probe UDP hoặc gọi API thiết bị thật.
+
+**Gate:** desktop/TV browser acceptance, performance budget và accessibility review.
+
+### Phase 6E - Read-only Google source integration
+
+- Chọn auth model, owner, storage và policy before implementation.
+- Google Drive XLSX/Google Sheets adapters đọc nguồn theo cấu hình tháng, không hardcode ID.
+- Bảo toàn lịch sử tháng, source revision và lỗi sync rõ ràng.
+
+**Gate:** security/privacy/access review và credential lifecycle.
+
+### Phase 6F - Live monitoring providers
+
+- Chỉ triển khai sau khi có contract thiết bị, API auth, rate limit, canonical IDs và retention policy.
+- Thêm `LiveDeviceApiProvider` và `FutureSignalProbeProvider`; phân biệt device/job/signal scope.
+
+**Gate:** staging acceptance, rollback, audit và runbook.
 
 ## Giai đoạn liên tục — quản trị chất lượng
 

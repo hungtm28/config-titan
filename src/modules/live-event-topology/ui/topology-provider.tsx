@@ -1,0 +1,176 @@
+'use client';
+
+import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { mockEvents } from '../adapters/mock-events';
+import { evaluateAlarms } from '../application/evaluate-alarms';
+import { generateTopology } from '../application/generate-topology';
+import type { Alarm, DeviceState, Event, GeneratedTopology, EventHealth } from '../domain/models';
+
+export type SimulationScenario =
+  | 'normal'
+  | 'cpu-anomaly'
+  | 'device-offline'
+  | 'input-loss'
+  | 'job-error'
+  | 'nea-live-warning'
+  | 'shared-device-failure'
+  | 'recovery';
+
+function scenarioStates(topologies: GeneratedTopology[], scenario: SimulationScenario, now: string): DeviceState[] {
+  const deviceIds = [...new Set(topologies.flatMap((item) => item.nodes.flatMap((node) => node.deviceId ? [node.deviceId] : [])))];
+  if (scenario === 'normal' || scenario === 'recovery') {
+    return deviceIds.map((deviceId) => ({ deviceId, state: 'online', observedAt: now, providerId: 'simulation' }));
+  }
+  return deviceIds.map((deviceId, index) => ({
+    deviceId,
+    state:
+      scenario === 'device-offline' && index === 0
+        ? 'offline'
+        : scenario !== 'input-loss' && index === 0
+          ? 'warning'
+          : 'online',
+    observedAt: now,
+    providerId: 'simulation',
+    reason: scenario === 'shared-device-failure' ? 'Shared device failure simulation' : scenario,
+  }));
+}
+
+interface WorkspaceValue {
+  events: Event[];
+  setEvents: React.Dispatch<React.SetStateAction<Event[]>>;
+  topologies: GeneratedTopology[];
+  alarms: Alarm[];
+  health: EventHealth[];
+  scenario: SimulationScenario;
+  setScenario: React.Dispatch<React.SetStateAction<SimulationScenario>>;
+  selectedEventId: string;
+  setSelectedEventId: React.Dispatch<React.SetStateAction<string>>;
+  saveTopology: (topology: GeneratedTopology) => void;
+  lifecycleOverrides: Record<string, EventLifecycleOverride>;
+  setEventEnded: (eventId: string, ended: boolean) => void;
+  setEventDeleted: (eventId: string, deleted: boolean) => void;
+  monitoringDate: string;
+  setMonitoringDate: React.Dispatch<React.SetStateAction<string>>;
+  operationalCutoff: string;
+  setOperationalCutoff: React.Dispatch<React.SetStateAction<string>>;
+  autoSwitch: boolean;
+  setAutoSwitch: React.Dispatch<React.SetStateAction<boolean>>;
+  pinnedId?: string;
+  setPinnedId: React.Dispatch<React.SetStateAction<string | undefined>>;
+}
+
+export type EventLifecycleOverride = {
+  eventId: string;
+  status: 'active' | 'ended' | 'deleted';
+  updatedAt: string;
+};
+
+const WorkspaceContext = createContext<WorkspaceValue | null>(null);
+const lifecycleKey = 'headend-studio:topology:event-lifecycle:v1';
+
+export function TopologyWorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const [events, setEvents] = useState<Event[]>(mockEvents);
+  const [selectedEventId, setSelectedEventId] = useState(mockEvents[0].id);
+  const [monitoringDate, setMonitoringDate] = useState(mockEvents[0].checklistDate);
+  const [operationalCutoff, setOperationalCutoff] = useState('05:00');
+  const [autoSwitch, setAutoSwitch] = useState(false);
+  const [pinnedId, setPinnedId] = useState<string>();
+  const [scenario, setScenario] = useState<SimulationScenario>('normal');
+  const [savedTopologies, setSavedTopologies] = useState<Record<string, GeneratedTopology>>({});
+  const [lifecycleOverrides, setLifecycleOverrides] = useState<Record<string, EventLifecycleOverride>>({});
+  const generatedTopologies = useMemo(
+    () => events.map((event) => {
+      const topology = generateTopology(event, new Date(0).toISOString());
+      return lifecycleOverrides[event.id]?.status === 'ended'
+        ? {
+            ...topology,
+            nodes: topology.nodes.map((node) => ({ ...node, state: 'offline' as const })),
+            edges: topology.edges.map((edge) => ({ ...edge, state: 'offline' as const })),
+          }
+        : topology;
+    }),
+    [events, lifecycleOverrides],
+  );
+  const topologies = useMemo(
+    () => generatedTopologies.map((topology) => {
+      const saved = savedTopologies[topology.eventId];
+      if (!saved) return topology;
+      const ended = lifecycleOverrides[topology.eventId]?.status === 'ended';
+      return ended
+        ? {
+            ...saved,
+            nodes: saved.nodes.map((node) => ({ ...node, state: 'offline' as const })),
+            edges: saved.edges.map((edge) => ({ ...edge, state: 'offline' as const })),
+          }
+        : saved;
+    }),
+    [generatedTopologies, savedTopologies, lifecycleOverrides],
+  );
+  const { alarms, health } = useMemo(() => {
+    const now = new Date().toISOString();
+    const monitored = topologies.filter((topology) =>
+      lifecycleOverrides[topology.eventId]?.status !== 'ended'
+      && lifecycleOverrides[topology.eventId]?.status !== 'deleted'
+      && events.some((event) => event.id === topology.eventId && event.checklistDate === monitoringDate),
+    );
+    return evaluateAlarms(monitored, scenarioStates(monitored, scenario, now), [], now);
+  }, [events, monitoringDate, topologies, scenario, lifecycleOverrides]);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem('headend-studio:topology:saved-topologies:v1');
+    if (!stored) return;
+    try {
+      setSavedTopologies(JSON.parse(stored) as Record<string, GeneratedTopology>);
+    } catch {
+      window.localStorage.removeItem('headend-studio:topology:saved-topologies:v1');
+    }
+  }, []);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(lifecycleKey);
+    if (!stored) return;
+    try {
+      const parsed = JSON.parse(stored) as EventLifecycleOverride[];
+      if (Array.isArray(parsed)) {
+        setLifecycleOverrides(Object.fromEntries(parsed.map((item) => [item.eventId, item])));
+      }
+    } catch {
+      window.localStorage.removeItem(lifecycleKey);
+    }
+  }, []);
+
+  const saveTopology = (topology: GeneratedTopology) => {
+    setSavedTopologies((current) => {
+      const next = { ...current, [topology.eventId]: topology };
+      window.localStorage.setItem('headend-studio:topology:saved-topologies:v1', JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const updateLifecycle = (eventId: string, status: EventLifecycleOverride['status']) => {
+    setLifecycleOverrides((current) => {
+      const next = {
+        ...current,
+        [eventId]: { eventId, status, updatedAt: new Date().toISOString() },
+      };
+      window.localStorage.setItem(lifecycleKey, JSON.stringify(Object.values(next)));
+      return next;
+    });
+  };
+  const setEventEnded = (eventId: string, ended: boolean) =>
+    updateLifecycle(eventId, ended ? 'ended' : 'active');
+  const setEventDeleted = (eventId: string, deleted: boolean) =>
+    updateLifecycle(eventId, deleted ? 'deleted' : 'active');
+
+  return (
+    <WorkspaceContext.Provider value={{ events, setEvents, topologies, alarms, health, scenario, setScenario, selectedEventId, setSelectedEventId, saveTopology, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId }}>
+      {children}
+    </WorkspaceContext.Provider>
+  );
+}
+
+export function useTopologyWorkspace() {
+  const value = useContext(WorkspaceContext);
+  if (!value) throw new Error('useTopologyWorkspace must be used inside TopologyWorkspaceProvider.');
+  return value;
+}
