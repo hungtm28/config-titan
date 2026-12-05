@@ -6,9 +6,10 @@ import { generateTopology } from '../../src/modules/live-event-topology/applicat
 import { mockEvents } from '../../src/modules/live-event-topology/adapters/mock-events.ts';
 import { rotateEvents } from '../../src/modules/live-event-topology/application/rotate-events.ts';
 import { operationalDateAt } from '../../src/modules/live-event-topology/application/operational-date.ts';
-import { isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '../../src/modules/live-event-topology/application/monitoring-state.ts';
+import { eventNeedsConfirmation, isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '../../src/modules/live-event-topology/application/monitoring-state.ts';
 import { mergeTopologyOverride } from '../../src/modules/live-event-topology/application/topology-override.ts';
 import { migrateLifecycle } from '../../src/modules/live-event-topology/application/lifecycle-migration.ts';
+import { parseVisibilityXml } from '../../src/modules/live-event-topology/adapters/local-xlsx/xlsx-visibility.ts';
 
 test('Business: XLSX rows identify sanitized multi-line HCM allocation', () => {
   const result = new WorkbookXlsxParser().parse({
@@ -192,7 +193,7 @@ test('Business: refreshed allocation wins over stale saved topology', () => {
   const merged = mergeTopologyOverride(generated, saved);
   assert.equal(merged.nodes[0].label, 'TITAN NEW');
   assert.equal(merged.nodes[0].managementIp, '192.0.2.30');
-  assert.match(merged.warnings.join(' '), /conflicted/);
+  assert.match(merged.warnings.join(' '), /different Checklist allocation/);
 });
 
 test('Business: ambiguous many-to-many role mapping does not create all-to-all edges', () => {
@@ -222,6 +223,130 @@ test('Business: event sorting preserves health priority then start and stable ID
   const later = { ...mockEvents[0], id: 'event-c', identityKey: 'c', startsAt: '2026-12-05T11:00:00+07:00' };
   const sorted = sortMonitoredEvents([later, first, second], [{ eventId: later.id, health: 'warning', alarmIds: [] }]);
   assert.deepEqual(sorted.map((event) => event.id), [later.id, second.id, first.id]);
+});
+
+test('Business: same-branch role pairs require Job or unique endpoint evidence', () => {
+  const allocation = (role, name, jobs) => ({
+    ...mockEvents[0].allocations[0],
+    role,
+    branch: 'main',
+    deviceCandidates: [{ name, branch: 'main', confidence: 'inferred' }],
+    jobCandidates: jobs.map((job) => ({ name: job, confidence: 'inferred' })),
+  });
+  const event = {
+    ...mockEvents[0],
+    id: 'event-edge-evidence',
+    identityKey: 'edge-evidence',
+    allocations: [
+      allocation('transcoder', 'TITAN A', ['H264_A', 'H265_A']),
+      allocation('transcoder', 'TITAN B', ['H264_B', 'H265_B']),
+      allocation('origin', 'NEA A', ['H264_A', 'H265_A']),
+      allocation('origin', 'NEA B', ['H264_B', 'H265_B']),
+    ],
+  };
+  const topology = generateTopology(event, '2026-12-01T00:00:00.000Z');
+  assert.equal(topology.edges.length, 2);
+  assert.equal(topology.edges.every((edge) => {
+    const from = topology.nodes.find((node) => node.id === edge.from);
+    const to = topology.nodes.find((node) => node.id === edge.to);
+    return from.jobIds.some((job) => to.jobIds.includes(job));
+  }), true);
+});
+
+test('Business: topology delta preserves manual additions and rejects dangling edges', () => {
+  const generated = generateTopology(mockEvents[0], '2026-12-01T00:00:00.000Z');
+  const endpoints = generated.nodes.slice(0, 2);
+  const manualEdge = {
+    id: 'manual-edge',
+    eventId: generated.eventId,
+    semanticKey: 'manual-edge',
+    from: endpoints[0].id,
+    to: endpoints[1].id,
+    origin: 'manual',
+    evidence: 'manual-editor',
+    connectionConfidence: 'unknown',
+    verificationState: 'unverified',
+    stateSource: 'none',
+    state: 'unknown',
+    placeholder: false,
+  };
+  const delta = {
+    eventIdentityKey: generated.eventIdentityKey,
+    baseRevision: generated.revision,
+    nodePositions: { [endpoints[0].id]: { x: 42, y: 84 } },
+    hiddenNodeIds: [],
+    manualNodes: [],
+    manualEdges: [manualEdge],
+    removedEdgeIds: generated.edges[0] ? [generated.edges[0].id] : [],
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  };
+  const merged = mergeTopologyOverride(generated, delta);
+  assert.equal(merged.nodes.find((node) => node.id === endpoints[0].id).position.x, 42);
+  assert.equal(merged.edges.some((edge) => edge.id === 'manual-edge'), true);
+  const missing = mergeTopologyOverride(generated, {
+    ...delta,
+    manualEdges: [{ ...manualEdge, to: 'missing-endpoint' }],
+  });
+  assert.equal(missing.edges.some((edge) => edge.id === 'manual-edge'), false);
+  assert.match(missing.warnings.join(' '), /endpoint disappeared/);
+});
+
+test('Business: visibility XML supports boolean rows hidden sheets and namespaces', async () => {
+  const result = await parseVisibilityXml(
+    '<x:workbook xmlns:x="urn:test" xmlns:r="urn:r"><x:sheets><x:sheet name="05" state="veryHidden" r:id="rId1"/><x:sheet name="06" r:id="rId2"/></x:sheets></x:workbook>',
+    '<x:Relationships xmlns:x="urn:test"><x:Relationship Id="rId1" Target="worksheets/sheet1.xml"/><x:Relationship Id="rId2" Target="worksheets/sheet2.xml"/></x:Relationships>',
+    async (path) => path.endsWith('sheet1.xml')
+      ? '<x:worksheet xmlns:x="urn:test"><x:sheetData><x:row r="2" hidden="true"/><x:row r="3" hidden="1"/></x:sheetData></x:worksheet>'
+      : '<x:worksheet xmlns:x="urn:test"><x:sheetData><x:row r="4"/></x:sheetData></x:worksheet>',
+  );
+  assert.equal(result.complete, true);
+  assert.equal(result.sheets[0].hidden, true);
+  assert.deepEqual(result.sheets[0].hiddenRows, [2, 3]);
+  assert.equal(result.sheets[1].hidden, false);
+});
+
+test('Business: dedup keeps broadcast instances separate across HN and HCM blocks', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [{
+      name: '05',
+      rows: [
+        ['CHECKLIST SỰ KIỆN HN'],
+        ['Date', 'Time Thể Thao', 'Tên Chương Trình', '5a. Trancoder'],
+        ['', '08:00', 'Synthetic repeated broadcast', '192.0.2.40'],
+        ['', '08:00', 'Synthetic repeated broadcast', '192.0.2.40'],
+        ['CHECKLIST SỰ KIỆN HCM'],
+        ['Site', 'Tên Chương Trình', '', '5. Trancoder'],
+        ['HCM', '08h00 Synthetic repeated broadcast', 'Synthetic final', '192.0.2.41'],
+      ],
+    }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-broadcasts' });
+  assert.equal(result.events.length, 2);
+  assert.equal(result.events[0].sourceCoordinates.length, 2);
+  assert.notEqual(result.events[0].broadcastInstance, result.events[1].broadcastInstance);
+  assert.notEqual(result.events[0].deduplicationKey, result.events[1].deduplicationKey);
+});
+
+test('Business: stable node identity survives allocation reordering', () => {
+  const first = {
+    ...mockEvents[0],
+    id: 'event-order',
+    identityKey: 'order',
+    allocations: [
+      { ...mockEvents[0].allocations[0], role: 'transcoder', branch: 'main', deviceCandidates: [{ name: 'A', deviceId: 'site:device-a', branch: 'main', confidence: 'verified' }] },
+      { ...mockEvents[0].allocations[0], role: 'transcoder', branch: 'backup', deviceCandidates: [{ name: 'B', deviceId: 'site:device-b', branch: 'backup', confidence: 'verified' }] },
+    ],
+  };
+  const second = { ...first, allocations: [...first.allocations].reverse() };
+  const firstNodes = generateTopology(first, '2026-12-01T00:00:00.000Z').nodes;
+  const secondNodes = generateTopology(second, '2026-12-01T00:00:00.000Z').nodes;
+  assert.equal(firstNodes.find((node) => node.label === 'A').id, secondNodes.find((node) => node.label === 'A').id);
+  assert.equal(firstNodes.find((node) => node.label === 'B').id, secondNodes.find((node) => node.label === 'B').id);
+});
+
+test('Business: operational clock marks overdue Events for confirmation without ending them', () => {
+  const overdue = { ...mockEvents[0], endsAt: '2026-12-05T04:00:00+07:00' };
+  assert.equal(eventNeedsConfirmation(overdue, undefined, Date.parse('2026-12-05T05:00:00+07:00')), true);
+  assert.equal(eventNeedsConfirmation(overdue, 'ended', Date.parse('2026-12-05T05:00:00+07:00')), false);
 });
 
 test('Business: HN Transcoder IPv4 preserves physical identity and management IP', () => {

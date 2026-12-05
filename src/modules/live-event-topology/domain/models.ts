@@ -17,6 +17,8 @@ export interface SourceCoordinate {
 export interface Event {
   id: string;
   identityKey: string;
+  deduplicationKey: string;
+  broadcastInstance: string;
   legacyIds?: string[];
   title: string;
   checklistDate: string;
@@ -140,6 +142,18 @@ export interface TopologyNode {
   stateSource: string;
   state: HealthLevel;
   placeholder: boolean;
+  position?: { x: number; y: number };
+}
+
+export interface TopologyOverrideDelta {
+  eventIdentityKey: string;
+  baseRevision: string;
+  nodePositions: Record<string, { x: number; y: number }>;
+  hiddenNodeIds: string[];
+  manualNodes: TopologyNode[];
+  manualEdges: TopologyEdge[];
+  removedEdgeIds: string[];
+  updatedAt: IsoDateTime;
 }
 
 export interface TopologyEdge {

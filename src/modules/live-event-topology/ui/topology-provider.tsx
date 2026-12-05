@@ -4,9 +4,9 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { mockEvents } from '../adapters/mock-events';
 import { evaluateAlarms } from '../application/evaluate-alarms';
 import { generateTopology } from '../application/generate-topology';
-import { mergeTopologyOverride } from '../application/topology-override';
+import { mergeTopologyOverride, normalizeTopologyOverride } from '../application/topology-override';
 import { migrateLifecycle } from '../application/lifecycle-migration';
-import type { Alarm, DeviceState, Event, GeneratedTopology, EventHealth } from '../domain/models';
+import type { Alarm, DeviceState, Event, GeneratedTopology, EventHealth, TopologyOverrideDelta } from '../domain/models';
 
 export type SimulationScenario =
   | 'normal'
@@ -47,7 +47,7 @@ interface WorkspaceValue {
   setScenario: React.Dispatch<React.SetStateAction<SimulationScenario>>;
   selectedEventId: string;
   setSelectedEventId: React.Dispatch<React.SetStateAction<string>>;
-  saveTopology: (topology: GeneratedTopology) => void;
+  saveTopology: (topology: GeneratedTopology, delta: TopologyOverrideDelta) => void;
   lifecycleOverrides: Record<string, EventLifecycleOverride>;
   setEventEnded: (eventId: string, ended: boolean) => void;
   setEventDeleted: (eventId: string, deleted: boolean) => void;
@@ -79,7 +79,7 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   const [autoSwitch, setAutoSwitch] = useState(false);
   const [pinnedId, setPinnedId] = useState<string>();
   const [scenario, setScenario] = useState<SimulationScenario>('normal');
-  const [savedTopologies, setSavedTopologies] = useState<Record<string, GeneratedTopology>>({});
+  const [savedTopologies, setSavedTopologies] = useState<Record<string, TopologyOverrideDelta | GeneratedTopology>>({});
   const [lifecycleOverrides, setLifecycleOverrides] = useState<Record<string, EventLifecycleOverride>>({});
   const generatedTopologies = useMemo(
     () => events.map((event) => {
@@ -123,14 +123,45 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   }, [events, monitoringDate, topologies, scenario, lifecycleOverrides]);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem('headend-studio:topology:saved-topologies:v1');
+    const stored = window.localStorage.getItem('headend-studio:topology:overrides:v2')
+      ?? window.localStorage.getItem('headend-studio:topology:saved-topologies:v1');
     if (!stored) return;
     try {
-      setSavedTopologies(JSON.parse(stored) as Record<string, GeneratedTopology>);
+      const parsed = JSON.parse(stored) as Record<string, TopologyOverrideDelta | GeneratedTopology>;
+      const layoutStored = window.localStorage.getItem('headend-studio:topology:layouts:v1');
+      if (layoutStored) {
+        const layouts = JSON.parse(layoutStored) as Record<string, { positions?: Record<string, { x: number; y: number }> }>;
+        for (const topology of Object.values(parsed)) {
+          if ('nodes' in topology && layouts[topology.eventId]?.positions) {
+            topology.nodes = topology.nodes.map((node) => ({
+              ...node,
+              position: layouts[topology.eventId].positions?.[node.id],
+            }));
+          }
+        }
+      }
+      setSavedTopologies(parsed);
+      window.localStorage.removeItem('headend-studio:topology:saved-topologies:v1');
+      window.localStorage.removeItem('headend-studio:topology:layouts:v1');
     } catch {
+      window.localStorage.removeItem('headend-studio:topology:overrides:v2');
       window.localStorage.removeItem('headend-studio:topology:saved-topologies:v1');
     }
   }, []);
+
+  useEffect(() => {
+    if (!generatedTopologies.some((topology) => savedTopologies[topology.eventId] && !('nodePositions' in savedTopologies[topology.eventId]))) return;
+    const migrated = { ...savedTopologies };
+    for (const topology of generatedTopologies) {
+      const saved = savedTopologies[topology.eventId] ?? savedTopologies[`identity:${topology.eventIdentityKey}`];
+      if (!saved || 'nodePositions' in saved) continue;
+      const delta = normalizeTopologyOverride(topology, saved);
+      migrated[topology.eventId] = delta;
+      if (topology.eventIdentityKey) migrated[`identity:${topology.eventIdentityKey}`] = delta;
+    }
+    setSavedTopologies(migrated);
+    window.localStorage.setItem('headend-studio:topology:overrides:v2', JSON.stringify(migrated));
+  }, [generatedTopologies, savedTopologies]);
 
   useEffect(() => {
     const migrated = migrateLifecycle(Object.values(lifecycleOverrides), events);
@@ -153,14 +184,15 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
     }
   }, []);
 
-  const saveTopology = (topology: GeneratedTopology) => {
+  const saveTopology = (topology: GeneratedTopology, delta: TopologyOverrideDelta) => {
     setSavedTopologies((current) => {
       const next = {
         ...current,
-        [topology.eventId]: topology,
-        ...(topology.eventIdentityKey ? { [`identity:${topology.eventIdentityKey}`]: topology } : {}),
+        [topology.eventId]: delta,
+        ...(topology.eventIdentityKey ? { [`identity:${topology.eventIdentityKey}`]: delta } : {}),
       };
-      window.localStorage.setItem('headend-studio:topology:saved-topologies:v1', JSON.stringify(next));
+      window.localStorage.setItem('headend-studio:topology:overrides:v2', JSON.stringify(next));
+      window.localStorage.removeItem('headend-studio:topology:saved-topologies:v1');
       return next;
     });
   };

@@ -3,8 +3,27 @@ function decode(bytes: Uint8Array) {
 }
 
 function attribute(source: string, name: string) {
-  const match = source.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`));
-  return match?.[1];
+  const escaped = name.replace(':', '\\:');
+  const match = source.match(new RegExp(`(?:^|\\s)(?:[\\w.-]+:)?${escaped}=(?:"([^"]*)"|'([^']*)')`));
+  return match?.[1] ?? match?.[2];
+}
+
+function elementMatches(xml: string, localName: string) {
+  return [...xml.matchAll(new RegExp(`<(?:(?:[\\w.-]+):)?${localName}\\b[^>]*>`, 'g'))].map(([tag]) => tag);
+}
+
+function resolveTarget(target: string) {
+  const segments = (target.startsWith('/') ? target.slice(1).split('/') : ['xl', ...target.split('/')]);
+  const resolved: string[] = [];
+  for (const segment of segments) {
+    if (segment === '..') resolved.pop();
+    else if (segment && segment !== '.') resolved.push(segment);
+  }
+  return resolved.join('/');
+}
+
+function isTrue(value: string | undefined) {
+  return value !== undefined && /^(?:1|true)$/i.test(value);
 }
 
 async function unzipEntry(bytes: Uint8Array, name: string): Promise<Uint8Array | undefined> {
@@ -41,30 +60,60 @@ async function unzipEntry(bytes: Uint8Array, name: string): Promise<Uint8Array |
   return undefined;
 }
 
+export async function parseVisibilityXml(
+  workbookXml: string,
+  relationshipsXml: string,
+  readSheet: (path: string) => Promise<string | undefined>,
+) {
+  try {
+    const rels = new Map(
+      elementMatches(relationshipsXml, 'Relationship').map((tag) =>
+        [attribute(tag, 'Id'), attribute(tag, 'Target')] as const,
+      ),
+    );
+    const sheets = await Promise.all(elementMatches(workbookXml, 'sheet').map(async (tag) => {
+      const name = attribute(tag, 'name') ?? '';
+      const relationshipId = attribute(tag, 'id') ?? '';
+      const target = rels.get(relationshipId);
+      if (!target) throw new Error(`Worksheet relationship is missing for ${name || 'unnamed sheet'}.`);
+      const sheetXml = await readSheet(resolveTarget(target));
+      if (!sheetXml) throw new Error(`Worksheet XML is missing for ${name}.`);
+      return {
+        name,
+        hidden: /^(?:hidden|veryHidden)$/i.test(attribute(tag, 'state') ?? ''),
+        hiddenRows: elementMatches(sheetXml, 'row')
+          .filter((row) => isTrue(attribute(row, 'hidden')))
+          .map((row) => Number(attribute(row, 'r')))
+          .filter(Number.isFinite),
+      };
+    }));
+    return { complete: true, sheets, warning: undefined };
+  } catch (error) {
+    return {
+      complete: false,
+      sheets: [],
+      warning: error instanceof Error ? error.message : 'Unknown XLSX metadata error.',
+    };
+  }
+}
+
 export async function readXlsxVisibility(input: ArrayBuffer | Uint8Array) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  const workbook = await unzipEntry(bytes, 'xl/workbook.xml');
-  const relationships = await unzipEntry(bytes, 'xl/_rels/workbook.xml.rels');
-  if (!workbook || !relationships) return [];
-  const rels = new Map(
-    [...decode(relationships).matchAll(/<Relationship\b[^>]*>/g)].map(([tag]) =>
-      [attribute(tag, 'Id'), attribute(tag, 'Target')] as const,
-    ),
-  );
-  return Promise.all([...decode(workbook).matchAll(/<sheet\b[^>]*>/g)].map(async ([tag]) => {
-    const name = attribute(tag, 'name') ?? '';
-    const relationshipId = attribute(tag, 'r:id') ?? '';
-    const target = rels.get(relationshipId) ?? '';
-    const path = target.startsWith('/') ? target.slice(1) : `xl/${target}`.replace('xl/../', '');
-    const sheetXml = await unzipEntry(bytes, path);
-    const hiddenRows = sheetXml
-      ? [...decode(sheetXml).matchAll(/<row\b[^>]*\bhidden="1"[^>]*>/g)]
-          .map(([row]) => Number(attribute(row, 'r')))
-      : [];
+  try {
+    const workbook = await unzipEntry(bytes, 'xl/workbook.xml');
+    const relationships = await unzipEntry(bytes, 'xl/_rels/workbook.xml.rels');
+    if (!workbook || !relationships) {
+      return { complete: false, sheets: [], warning: 'Missing workbook or relationship XML.' };
+    }
+    return parseVisibilityXml(decode(workbook), decode(relationships), async (path) => {
+      const sheet = await unzipEntry(bytes, path);
+      return sheet ? decode(sheet) : undefined;
+    });
+  } catch (error) {
     return {
-      name,
-      hidden: /(?:state="hidden"|state="veryHidden")/.test(tag),
-      hiddenRows,
+      complete: false,
+      sheets: [],
+      warning: error instanceof Error ? error.message : 'Unknown XLSX metadata error.',
     };
-  }));
+  }
 }

@@ -28,3 +28,7 @@ export function sortMonitoredEvents(events: Event[], health: EventHealth[]) {
     return rankDiff || a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id);
   });
 }
+
+export function eventNeedsConfirmation(event: Event, lifecycleStatus: string | undefined, now: number) {
+  return lifecycleStatus !== 'ended' && lifecycleStatus !== 'deleted' && Date.parse(event.endsAt) < now;
+}

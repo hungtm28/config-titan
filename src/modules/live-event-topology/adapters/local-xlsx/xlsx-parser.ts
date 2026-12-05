@@ -389,12 +389,18 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
       `${allocation.role}|${allocation.branch}|${allocation.deviceCandidates[0]?.name ?? allocation.jobCandidates[0]?.name}`,
       allocation,
     ])).values()];
-    const identityBase = `${options.sourceId}|${name}|${checklistDate}|${block}|${site}|${title}|${startsAt}`;
-    const occurrence = events.filter((event) => event.identityKey.startsWith(fingerprint(identityBase))).length + 1;
-    const identityKey = `${fingerprint(identityBase)}:${occurrence}`;
+    const identityBase = `${options.sourceId}|${checklistDate}|${block}|${site}|${title}|${startsAt}`;
+    const allocationSignature = uniqueAllocations
+      .flatMap((allocation) => allocation.deviceCandidates.map((device) => `${allocation.role}|${allocation.branch}|${device.deviceId ?? device.managementIp ?? device.name}`))
+      .sort()
+      .join('|');
+    const identityKey = fingerprint(identityBase);
+    const deduplicationKey = fingerprint(`${identityBase}|${allocationSignature}`);
+    const occurrence = events.filter((event) => event.deduplicationKey === deduplicationKey).length + 1;
+    const broadcastInstance = `${identityKey}:${occurrence}`;
     const legacyFingerprint = fingerprint(`${options.sourceId}|${name}|${block}|${rowIndex}|${title}|${startsAt}`);
-    const sourceFingerprint = identityKey;
-    const id = `event:${sourceFingerprint.slice(6)}`;
+    const sourceFingerprint = fingerprint(`${identityBase}|${name}|row:${rowIndex + 1}|${allocationSignature}`);
+    const id = `event:${identityKey.slice(6)}:${occurrence}`;
     const linkedAllocations = uniqueAllocations.map((allocation, index) => ({
       ...allocation,
       id: `${id}:allocation:${index + 1}`,
@@ -405,6 +411,8 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
     events.push({
       id,
       identityKey,
+      deduplicationKey,
+      broadcastInstance,
       legacyIds: [`event:${legacyFingerprint.slice(6)}`],
       title,
       checklistDate,
@@ -442,7 +450,7 @@ export class WorkbookXlsxParser implements XlsxParser {
       parseSheet(sheet.name, sheet.rows, sheet.hiddenRows ?? [], options, events, warnings);
     }
     const deduplicated = [...events.reduce((byEvent, event) => {
-      const key = event.identityKey;
+      const key = event.deduplicationKey;
       const existing = byEvent.get(key);
       if (!existing || event.allocations.length > existing.allocations.length) {
         byEvent.set(key, {
@@ -459,7 +467,15 @@ export class WorkbookXlsxParser implements XlsxParser {
 
   async parseBytes(bytes: ArrayBuffer | Uint8Array, options: XlsxParseOptions): Promise<XlsxParseResult> {
     const sheets = await readXlsxFile(bytes);
-    const visibility = await readXlsxVisibility(bytes);
+    const visibilityResult = await readXlsxVisibility(bytes);
+    if (!visibilityResult.complete) {
+      return {
+        events: [],
+        warnings: [`XLSX visibility metadata could not be read: ${visibilityResult.warning}`],
+        rejectedSheets: sheets.map((sheet) => ({ name: sheet.sheet, reason: 'Visibility metadata unavailable.' })),
+      };
+    }
+    const visibility = visibilityResult.sheets;
     return this.parse({
       sheets: sheets.map((sheet) => {
         const metadata = visibility.find((item) => item.name === sheet.sheet);

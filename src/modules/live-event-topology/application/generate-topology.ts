@@ -7,14 +7,28 @@ export function selectTopologyTemplate(event: Event, templates = topologyTemplat
   return templates.find((template) => template.matchKinds.includes(event.contributionType));
 }
 
+function nodeIdentity(eventId: string, role: DeviceRole, branch: string, site: string, candidate: Event['allocations'][number]['deviceCandidates'][number]) {
+  const material = `${eventId}|${site}|${role}|${branch}|${candidate.deviceId ?? `${candidate.managementIp ?? ''}:${candidate.name}`}`;
+  let hash = 0x811c9dc5;
+  for (const char of material) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function digest(value: string) {
+  let hash = 0x811c9dc5;
+  for (const char of value) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 export function generateTopology(event: Event, generatedAt: string): GeneratedTopology {
   const template = selectTopologyTemplate(event);
   const allocations = event.allocations.filter((allocation) =>
     allocation.deviceCandidates.length > 0 && allocation.role !== 'unknown',
   );
-  const nodes: TopologyNode[] = allocations.flatMap((allocation, allocationIndex) =>
-    allocation.deviceCandidates.map((candidate, candidateIndex) => {
-      const semanticKey = `${allocation.role}:${allocation.branch}:${allocationIndex + 1}:${candidateIndex + 1}`;
+  const nodes: TopologyNode[] = allocations.flatMap((allocation) =>
+    allocation.deviceCandidates.map((candidate) => {
+      const stableIdentity = nodeIdentity(event.id, allocation.role, allocation.branch, candidate.site ?? event.site, candidate);
+      const semanticKey = `${allocation.role}:${allocation.branch}:${stableIdentity}`;
       return {
         id: `${event.id}:${semanticKey}`,
         eventId: event.id,
@@ -52,6 +66,10 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
   );
 
   let ambiguousConnections = 0;
+  const jobsOverlap = (from: TopologyNode, to: TopologyNode) =>
+    Boolean(from.jobIds?.some((job) => to.jobIds?.includes(job)));
+  const hasReferenceEvidence = (from: TopologyNode, to: TopologyNode) =>
+    Boolean(from.signalReference || to.signalReference) && from.site === to.site;
   const edges = roleSequence.slice(0, -1).flatMap((fromRole, roleIndex) => {
     const fromNodes = nodes.filter((node) => node.role === fromRole);
     const nextRole = roleSequence.slice(roleIndex + 1).find((role) => nodes.some((node) => node.role === role));
@@ -59,11 +77,15 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
     const toNodes = nodes.filter((node) => node.role === nextRole);
     const pairs = fromNodes.flatMap((from) => toNodes
       .filter((to) => {
-        if (from.branch !== 'unknown' && to.branch !== 'unknown') return from.branch === to.branch;
+        const branchCompatible = from.branch === 'unknown' || to.branch === 'unknown' || from.branch === to.branch;
+        if (!branchCompatible || from.site !== to.site) return false;
+        if (jobsOverlap(from, to) || hasReferenceEvidence(from, to)) return true;
         return fromNodes.length === 1 || toNodes.length === 1;
       })
       .map((to) => ({ from, to })));
-    if (fromNodes.length > 1 && toNodes.length > 1 && pairs.length === 0) ambiguousConnections += 1;
+    if (fromNodes.length > 1 && toNodes.length > 1 && pairs.length < Math.max(fromNodes.length, toNodes.length)) {
+      ambiguousConnections += 1;
+    }
     return pairs.map(({ from, to }, index) => ({
       id: `${event.id}:edge:${from.id}:${to.id}:${index}`,
       eventId: event.id,
@@ -89,7 +111,7 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
     eventIdentityKey: event.identityKey,
     templateId: template?.id ?? null,
     generatedAt,
-    revision: `${event.sourceFingerprint}:mapped-v3:${allocationRevision}`,
+    revision: `${event.sourceFingerprint}:mapped-v3:${digest(allocationRevision)}`,
     nodes,
     edges,
     warnings: [

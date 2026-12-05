@@ -9,7 +9,7 @@ import { TopologyFlow } from '@/modules/live-event-topology/ui/topology-flow';
 import { useTopologyWorkspace } from '@/modules/live-event-topology/ui/topology-provider';
 import { rememberTopologyPath } from '@/modules/live-event-topology/ui/topology-navigation';
 import { operationalDateAt } from '@/modules/live-event-topology/application/operational-date';
-import { isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '@/modules/live-event-topology/application/monitoring-state';
+import { eventNeedsConfirmation, isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '@/modules/live-event-topology/application/monitoring-state';
 
 export default function TopologyMonitoringPage() {
   const router = useRouter();
@@ -19,6 +19,7 @@ export default function TopologyMonitoringPage() {
   const [selectedNode, setSelectedNode] = useState<string>();
   const [mappingOpen, setMappingOpen] = useState(false);
   const [showPastDays, setShowPastDays] = useState(false);
+  const [operationalClock, setOperationalClock] = useState(() => Date.now());
   const dayEvents = useMemo(() => events.filter((event) => event.checklistDate === monitoringDate), [events, monitoringDate]);
   const dayTopologies = useMemo(() => topologies.filter((topology) => dayEvents.some((event) => event.id === topology.eventId)), [dayEvents, topologies]);
   const selectedTopology = dayTopologies.find((item) => item.eventId === selectedEventId) ?? dayTopologies[0];
@@ -30,7 +31,7 @@ export default function TopologyMonitoringPage() {
   const endedEvents = useMemo(() => visibleEvents.filter((event) => lifecycleOverrides[event.id]?.status === 'ended'), [visibleEvents, lifecycleOverrides]);
   const sortedEvents = useMemo(() => sortMonitoredEvents(monitoredEvents, health), [monitoredEvents, health]);
   const checklistDates = useMemo(() => [...new Set(events.map((event) => event.checklistDate))].sort(), [events]);
-  const nowInVietnam = new Date();
+  const nowInVietnam = new Date(operationalClock);
   const vietnamParts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -38,7 +39,7 @@ export default function TopologyMonitoringPage() {
   const today = `${vietnamParts.find((part) => part.type === 'year')?.value}-${vietnamParts.find((part) => part.type === 'month')?.value}-${vietnamParts.find((part) => part.type === 'day')?.value}`;
   const currentTime = `${vietnamParts.find((part) => part.type === 'hour')?.value}:${vietnamParts.find((part) => part.type === 'minute')?.value}`;
   const operationalToday = operationalDateAt(today, currentTime, operationalCutoff);
-  const now = Date.now();
+  const now = operationalClock;
   const hasActiveOnDate = (date: string) => isChecklistDateActive(events, date, lifecycleOverrides, now);
   const activeDates = checklistDates.filter((date) => date >= operationalToday || hasActiveOnDate(date));
   const pastDates = checklistDates.filter((date) => date < operationalToday && !hasActiveOnDate(date));
@@ -53,6 +54,11 @@ export default function TopologyMonitoringPage() {
     if (eligible) setSelectedEventId(eligible.id);
     setAutoSwitch(false);
   };
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setOperationalClock(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (!autoSwitch || pinnedId || sortedEvents.length === 0) return;
@@ -163,7 +169,12 @@ export default function TopologyMonitoringPage() {
                       <span className={`h-2 w-2 rounded-full ${eventHealth?.health === 'critical' ? 'bg-red-500' : eventHealth?.health === 'warning' ? 'bg-amber-500' : 'bg-muted-foreground'}`} />
                     </div>
                     <p className="mt-1 text-xs font-medium">{event.title}</p>
-                    <p className="mt-1 text-[10px] text-muted-foreground">{eventHealth?.alarmIds.length ?? 0} alarms</p>
+                    <p className="mt-1 text-[10px] text-muted-foreground">
+                      {eventHealth?.alarmIds.length ?? 0} alarms
+                      {eventNeedsConfirmation(event, lifecycleOverrides[event.id]?.status, operationalClock)
+                        ? ' · Cần xác nhận'
+                        : ''}
+                    </p>
                   </button>
                   <div className="mt-2 flex gap-1">
                     <Button type="button" size="sm" variant="outline" className="h-7 flex-1 px-2 text-[10px]" onClick={() => endEvent(event.id)} aria-label={`Đã kết thúc ${event.title}`}><Check className="mr-1 size-3" />Đã kết thúc</Button>

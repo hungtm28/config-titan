@@ -90,7 +90,7 @@ export function topologyToFlow(topology: GeneratedTopology, overrides: Record<st
     return {
       id: node.id,
       type: 'device',
-      position: overrides[node.id] ?? { x: column * 245, y: row * 115 + (node.branch === 'backup' ? 30 : 0) },
+      position: overrides[node.id] ?? node.position ?? { x: column * 245, y: row * 115 + (node.branch === 'backup' ? 30 : 0) },
       data: { topologyNode: node },
     };
   });

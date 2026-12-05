@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TopologyFlow, topologyToFlow, type DeviceNodeData } from '@/modules/live-event-topology/ui/topology-flow';
 import { useTopologyWorkspace } from '@/modules/live-event-topology/ui/topology-provider';
-import type { DeviceRole, GeneratedTopology } from '@/modules/live-event-topology/domain/models';
+import type { DeviceRole, GeneratedTopology, TopologyOverrideDelta } from '@/modules/live-event-topology/domain/models';
 import { TopologyBackButton } from '@/modules/live-event-topology/ui/topology-navigation';
 
 type LayoutSnapshot = {
@@ -121,20 +121,13 @@ export default function TopologyEditorPage() {
   };
 
   const save = () => {
-    const stored = window.localStorage.getItem(layoutKey);
-    const parsed = stored ? JSON.parse(stored) as Record<string, LayoutSnapshot> : {};
     const positions = Object.fromEntries(nodes.map((node) => [node.id, node.position]));
-    parsed[selectedEventId] = {
-      positions,
-      manualNodes: nodes.filter((node) => node.data.topologyNode.origin === 'manual'),
-      edges,
-    };
-    window.localStorage.setItem(layoutKey, JSON.stringify(parsed));
+    const currentGeneratedEdgeIds = new Set(generated.edges.map((edge) => edge.id));
     const saved: GeneratedTopology = {
       ...generated,
       revision: `${generated.revision}:manual`,
       nodes: nodes.map((node) => node.data.topologyNode).filter((node) => node.id.startsWith('manual-')),
-      edges: edges.filter((edge) => edge.source.startsWith('manual-') || edge.target.startsWith('manual-')).map((edge) => ({
+      edges: edges.filter((edge) => !currentGeneratedEdgeIds.has(edge.id) || generated.nodes.some((node) => node.id === edge.source && node.id === edge.target)).map((edge) => ({
         id: edge.id,
         eventId: selectedEventId,
         semanticKey: edge.id,
@@ -150,7 +143,18 @@ export default function TopologyEditorPage() {
       })),
       warnings: generated.warnings,
     };
-    saveTopology(saved);
+    const delta: TopologyOverrideDelta = {
+      eventIdentityKey: generated.eventIdentityKey ?? '',
+      baseRevision: generated.revision,
+      nodePositions: positions,
+      hiddenNodeIds: generated.nodes.filter((node) => !nodes.some((candidate) => candidate.id === node.id)).map((node) => node.id),
+      manualNodes: saved.nodes,
+      manualEdges: saved.edges,
+      removedEdgeIds: generated.edges.filter((edge) => !edges.some((candidate) => candidate.id === edge.id)).map((edge) => edge.id),
+      updatedAt: new Date().toISOString(),
+    };
+    saveTopology(saved, delta);
+    window.localStorage.removeItem(layoutKey);
     setDirty(false);
   };
 
