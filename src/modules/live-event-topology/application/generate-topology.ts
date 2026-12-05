@@ -34,7 +34,7 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
         vlan: allocation.kind === 'signal-source' ? candidate.name.startsWith('9.') ? 62 : candidate.name.startsWith('10.') ? 50 : undefined : undefined,
         deviceId: candidate.deviceId,
         managementIp: candidate.managementIp,
-        site: candidate.site,
+        site: candidate.site ?? event.site,
         jobId: allocation.jobCandidates[0]?.name,
         jobIds: allocation.jobCandidates.length > 0
           ? allocation.jobCandidates.map((job) => job.name)
@@ -51,14 +51,20 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
     }),
   );
 
+  let ambiguousConnections = 0;
   const edges = roleSequence.slice(0, -1).flatMap((fromRole, roleIndex) => {
     const fromNodes = nodes.filter((node) => node.role === fromRole);
     const nextRole = roleSequence.slice(roleIndex + 1).find((role) => nodes.some((node) => node.role === role));
     if (!nextRole || fromNodes.length === 0) return [];
     const toNodes = nodes.filter((node) => node.role === nextRole);
-    return fromNodes.flatMap((from) => toNodes
-      .filter((to) => from.branch === 'unknown' || to.branch === 'unknown' || from.branch === to.branch)
-      .map((to, index) => ({
+    const pairs = fromNodes.flatMap((from) => toNodes
+      .filter((to) => {
+        if (from.branch !== 'unknown' && to.branch !== 'unknown') return from.branch === to.branch;
+        return fromNodes.length === 1 || toNodes.length === 1;
+      })
+      .map((to) => ({ from, to })));
+    if (fromNodes.length > 1 && toNodes.length > 1 && pairs.length === 0) ambiguousConnections += 1;
+    return pairs.map(({ from, to }, index) => ({
       id: `${event.id}:edge:${from.id}:${to.id}:${index}`,
       eventId: event.id,
       semanticKey: `${from.role}->${to.role}:${index}`,
@@ -71,20 +77,25 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
       stateSource: 'none',
       state: 'unknown' as const,
       placeholder: false,
-    })));
+    }));
   });
 
   const jobNames = event.allocations.flatMap((allocation) => allocation.jobCandidates.map((job) => job.name));
+  const allocationRevision = event.allocations
+    .map((allocation) => `${allocation.role}:${allocation.branch}:${allocation.deviceCandidates.map((device) => `${device.name}:${device.managementIp ?? ''}`).join(',')}`)
+    .join('|');
   return {
     eventId: event.id,
+    eventIdentityKey: event.identityKey,
     templateId: template?.id ?? null,
     generatedAt,
-    revision: `${event.sourceFingerprint}:mapped-v2`,
+    revision: `${event.sourceFingerprint}:mapped-v3:${allocationRevision}`,
     nodes,
     edges,
     warnings: [
       ...(nodes.length === 0 ? ['No device allocation found for this event.'] : []),
       ...(jobNames.length === 0 && nodes.length > 0 ? ['Job not identified; device allocation is still available.'] : []),
+      ...(ambiguousConnections > 0 ? ['Connection mapping is ambiguous; inferred all-to-all edges were not generated.'] : []),
     ],
   };
 }

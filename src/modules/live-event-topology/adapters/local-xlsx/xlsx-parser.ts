@@ -2,6 +2,7 @@ import readXlsxFile from 'read-excel-file/browser';
 import type { Branch, DeviceRole, Event, EventAllocation } from '../../domain/models';
 import { isDiscardableAllocationValue, redactCredentialLikeText } from '../../domain/redact';
 import type { WorkbookRows, XlsxParseOptions, XlsxParseResult, XlsxParser } from '../../ports/xlsx-parser';
+import { readXlsxVisibility } from './xlsx-visibility';
 
 type BlockKind = 'hn' | 'hcm' | 'satellite';
 type HeaderProfile = {
@@ -230,7 +231,7 @@ function lifecycle(startsAt: string, endsAt: string, now = new Date()): Event['l
   return 'active';
 }
 
-function parseSheet(name: string, rows: unknown[][], options: XlsxParseOptions, events: Event[], warnings: string[]) {
+function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], options: XlsxParseOptions, events: Event[], warnings: string[]) {
   const sheetDay = worksheetDay(name, options.selectedMonth);
   if (!sheetDay) {
     warnings.push(`Skipped ${name}: worksheet is not a day sheet.`);
@@ -239,6 +240,7 @@ function parseSheet(name: string, rows: unknown[][], options: XlsxParseOptions, 
   let block: BlockKind = 'hn';
   let profile: HeaderProfile | undefined;
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    if (hiddenRows.includes(rowIndex + 1)) continue;
     const current = rows[rowIndex];
     const nextBlock = detectBlock(current);
     if (nextBlock) {
@@ -387,8 +389,11 @@ function parseSheet(name: string, rows: unknown[][], options: XlsxParseOptions, 
       `${allocation.role}|${allocation.branch}|${allocation.deviceCandidates[0]?.name ?? allocation.jobCandidates[0]?.name}`,
       allocation,
     ])).values()];
-    const fingerprintValue = `${options.sourceId}|${name}|${block}|${rowIndex}|${title}|${startsAt}`;
-    const sourceFingerprint = fingerprint(fingerprintValue);
+    const identityBase = `${options.sourceId}|${name}|${checklistDate}|${block}|${site}|${title}|${startsAt}`;
+    const occurrence = events.filter((event) => event.identityKey.startsWith(fingerprint(identityBase))).length + 1;
+    const identityKey = `${fingerprint(identityBase)}:${occurrence}`;
+    const legacyFingerprint = fingerprint(`${options.sourceId}|${name}|${block}|${rowIndex}|${title}|${startsAt}`);
+    const sourceFingerprint = identityKey;
     const id = `event:${sourceFingerprint.slice(6)}`;
     const linkedAllocations = uniqueAllocations.map((allocation, index) => ({
       ...allocation,
@@ -399,6 +404,8 @@ function parseSheet(name: string, rows: unknown[][], options: XlsxParseOptions, 
     const classification = block === 'satellite' ? 'satellite' : contributionType(title, sourceText);
     events.push({
       id,
+      identityKey,
+      legacyIds: [`event:${legacyFingerprint.slice(6)}`],
       title,
       checklistDate,
       startsAt,
@@ -427,9 +434,15 @@ export class WorkbookXlsxParser implements XlsxParser {
     if (!Number.isInteger(options.selectedYear) || options.selectedYear < 2000 || options.selectedYear > 2100) throw new Error('selectedYear is outside the supported range.');
     const events: Event[] = [];
     const warnings: string[] = [];
-    for (const sheet of workbook.sheets) parseSheet(sheet.name, sheet.rows, options, events, warnings);
+    for (const sheet of workbook.sheets) {
+      if (sheet.hidden) {
+        warnings.push(`Skipped ${sheet.name}: worksheet is hidden.`);
+        continue;
+      }
+      parseSheet(sheet.name, sheet.rows, sheet.hiddenRows ?? [], options, events, warnings);
+    }
     const deduplicated = [...events.reduce((byEvent, event) => {
-      const key = `${event.startsAt}|${event.site}|${event.title.toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim()}`;
+      const key = event.identityKey;
       const existing = byEvent.get(key);
       if (!existing || event.allocations.length > existing.allocations.length) {
         byEvent.set(key, {
@@ -446,6 +459,12 @@ export class WorkbookXlsxParser implements XlsxParser {
 
   async parseBytes(bytes: ArrayBuffer | Uint8Array, options: XlsxParseOptions): Promise<XlsxParseResult> {
     const sheets = await readXlsxFile(bytes);
-    return this.parse({ sheets: sheets.map((sheet) => ({ name: sheet.sheet, rows: sheet.data })) }, options);
+    const visibility = await readXlsxVisibility(bytes);
+    return this.parse({
+      sheets: sheets.map((sheet) => {
+        const metadata = visibility.find((item) => item.name === sheet.sheet);
+        return { name: sheet.sheet, rows: sheet.data, hidden: metadata?.hidden, hiddenRows: metadata?.hiddenRows };
+      }),
+    }, options);
   }
 }

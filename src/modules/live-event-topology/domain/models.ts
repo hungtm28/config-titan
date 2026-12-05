@@ -16,6 +16,8 @@ export interface SourceCoordinate {
 
 export interface Event {
   id: string;
+  identityKey: string;
+  legacyIds?: string[];
   title: string;
   checklistDate: string;
   startsAt: IsoDateTime;
@@ -157,6 +159,7 @@ export interface TopologyEdge {
 
 export interface GeneratedTopology {
   eventId: string;
+  eventIdentityKey?: string;
   templateId: string | null;
   generatedAt: IsoDateTime;
   revision: string;

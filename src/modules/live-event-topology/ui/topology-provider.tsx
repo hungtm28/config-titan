@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { mockEvents } from '../adapters/mock-events';
 import { evaluateAlarms } from '../application/evaluate-alarms';
 import { generateTopology } from '../application/generate-topology';
+import { mergeTopologyOverride } from '../application/topology-override';
+import { migrateLifecycle } from '../application/lifecycle-migration';
 import type { Alarm, DeviceState, Event, GeneratedTopology, EventHealth } from '../domain/models';
 
 export type SimulationScenario =
@@ -61,6 +63,7 @@ interface WorkspaceValue {
 
 export type EventLifecycleOverride = {
   eventId: string;
+  identityKey?: string;
   status: 'active' | 'ended' | 'deleted';
   updatedAt: string;
 };
@@ -94,15 +97,18 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   const topologies = useMemo(
     () => generatedTopologies.map((topology) => {
       const saved = savedTopologies[topology.eventId];
-      if (!saved) return topology;
+      const savedByIdentity = savedTopologies[`identity:${topology.eventIdentityKey}`];
+      const override = saved ?? savedByIdentity;
+      if (!override) return topology;
+      const merged = mergeTopologyOverride(topology, override);
       const ended = lifecycleOverrides[topology.eventId]?.status === 'ended';
       return ended
         ? {
-            ...saved,
-            nodes: saved.nodes.map((node) => ({ ...node, state: 'offline' as const })),
-            edges: saved.edges.map((edge) => ({ ...edge, state: 'offline' as const })),
+            ...merged,
+            nodes: merged.nodes.map((node) => ({ ...node, state: 'offline' as const })),
+            edges: merged.edges.map((edge) => ({ ...edge, state: 'offline' as const })),
           }
-        : saved;
+        : merged;
     }),
     [generatedTopologies, savedTopologies, lifecycleOverrides],
   );
@@ -127,6 +133,14 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   }, []);
 
   useEffect(() => {
+    const migrated = migrateLifecycle(Object.values(lifecycleOverrides), events);
+    if (JSON.stringify(migrated) !== JSON.stringify(lifecycleOverrides)) {
+      setLifecycleOverrides(migrated);
+      window.localStorage.setItem(lifecycleKey, JSON.stringify(Object.values(migrated)));
+    }
+  }, [events, lifecycleOverrides]);
+
+  useEffect(() => {
     const stored = window.localStorage.getItem(lifecycleKey);
     if (!stored) return;
     try {
@@ -141,7 +155,11 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
 
   const saveTopology = (topology: GeneratedTopology) => {
     setSavedTopologies((current) => {
-      const next = { ...current, [topology.eventId]: topology };
+      const next = {
+        ...current,
+        [topology.eventId]: topology,
+        ...(topology.eventIdentityKey ? { [`identity:${topology.eventIdentityKey}`]: topology } : {}),
+      };
       window.localStorage.setItem('headend-studio:topology:saved-topologies:v1', JSON.stringify(next));
       return next;
     });
@@ -151,7 +169,12 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
     setLifecycleOverrides((current) => {
       const next = {
         ...current,
-        [eventId]: { eventId, status, updatedAt: new Date().toISOString() },
+        [eventId]: {
+          eventId,
+          identityKey: events.find((event) => event.id === eventId)?.identityKey,
+          status,
+          updatedAt: new Date().toISOString(),
+        },
       };
       window.localStorage.setItem(lifecycleKey, JSON.stringify(Object.values(next)));
       return next;

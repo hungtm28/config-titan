@@ -133,8 +133,8 @@ export default function TopologyEditorPage() {
     const saved: GeneratedTopology = {
       ...generated,
       revision: `${generated.revision}:manual`,
-      nodes: nodes.map((node) => node.data.topologyNode),
-      edges: edges.map((edge) => ({
+      nodes: nodes.map((node) => node.data.topologyNode).filter((node) => node.id.startsWith('manual-')),
+      edges: edges.filter((edge) => edge.source.startsWith('manual-') || edge.target.startsWith('manual-')).map((edge) => ({
         id: edge.id,
         eventId: selectedEventId,
         semanticKey: edge.id,

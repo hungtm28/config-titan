@@ -6,6 +6,9 @@ import { generateTopology } from '../../src/modules/live-event-topology/applicat
 import { mockEvents } from '../../src/modules/live-event-topology/adapters/mock-events.ts';
 import { rotateEvents } from '../../src/modules/live-event-topology/application/rotate-events.ts';
 import { operationalDateAt } from '../../src/modules/live-event-topology/application/operational-date.ts';
+import { isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '../../src/modules/live-event-topology/application/monitoring-state.ts';
+import { mergeTopologyOverride } from '../../src/modules/live-event-topology/application/topology-override.ts';
+import { migrateLifecycle } from '../../src/modules/live-event-topology/application/lifecycle-migration.ts';
 
 test('Business: XLSX rows identify sanitized multi-line HCM allocation', () => {
   const result = new WorkbookXlsxParser().parse({
@@ -114,6 +117,111 @@ test('Business: multiple rounds in one worksheet keep distinct titles IDs and al
   assert.equal(result.events[1].allocations[0].deviceCandidates[0].name, 'DECODER-B');
   assert.equal(generateTopology(result.events[0], '2026-12-01T00:00:00.000Z').eventId, result.events[0].id);
   assert.equal(generateTopology(result.events[1], '2026-12-01T00:00:00.000Z').eventId, result.events[1].id);
+});
+
+test('Business: hidden rows and hidden worksheets are excluded without renumbering source rows', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: [
+      {
+        name: '05',
+        hiddenRows: [2],
+        rows: [
+          ['Date', 'Time Thể Thao', 'Tên Chương Trình', '5a. Trancoder'],
+          ['', '08:00', 'Synthetic hidden event', '192.0.2.10'],
+          ['', '09:00', 'Synthetic visible event', '192.0.2.11'],
+        ],
+      },
+      {
+        name: '06',
+        hidden: true,
+        rows: [['Date', 'Time Thể Thao', 'Tên Chương Trình', '5a. Trancoder'], ['', '10:00', 'Synthetic hidden sheet', '192.0.2.12']],
+      },
+    ],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-hidden' });
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].title, 'Synthetic visible event');
+  assert.equal(result.events[0].sourceCoordinates[0].row, 3);
+  assert.match(result.warnings.join(' '), /hidden/);
+});
+
+test('Business: deduplication is scoped to worksheet and checklist date', () => {
+  const result = new WorkbookXlsxParser().parse({
+    sheets: ['03', '04'].map((name) => ({
+      name,
+      rows: [['Date', 'Time Thể Thao', 'Tên Chương Trình', '5a. Trancoder'], ['', '08:00', 'Synthetic repeated event', '192.0.2.20']],
+    })),
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-dedup' });
+  assert.equal(result.events.length, 2);
+  assert.notEqual(result.events[0].id, result.events[1].id);
+});
+
+test('Business: row insertion keeps Event identity and migrates lifecycle', () => {
+  const parse = (inserted) => new WorkbookXlsxParser().parse({
+    sheets: [{ name: '05', rows: [
+      ['Date', 'Time Thể Thao', 'Tên Chương Trình', '5a. Trancoder'],
+      ...(inserted ? [['', '', 'Synthetic note only', '']] : []),
+      ['', '08:00', 'Synthetic stable event', '192.0.2.21'],
+    ] }],
+  }, { selectedMonth: 12, selectedYear: 2026, sourceId: 'synthetic-stable' });
+  const before = parse(false).events[0];
+  const after = parse(true).events[0];
+  assert.equal(before.id, after.id);
+  const migrated = migrateLifecycle([{ eventId: before.id, identityKey: before.identityKey, status: 'ended', updatedAt: '2026-01-01T00:00:00Z' }], after ? [after] : []);
+  assert.equal(migrated[after.id].status, 'ended');
+});
+
+test('Business: pin is invalidated when monitoring a different checklist date', () => {
+  const pinned = { ...mockEvents[0], id: 'event-pinned', identityKey: 'pinned', checklistDate: '2026-12-03' };
+  assert.equal(validatePinnedEvent([pinned], pinned.id, '2026-12-03'), pinned.id);
+  assert.equal(validatePinnedEvent([pinned], pinned.id, '2026-12-04'), undefined);
+});
+
+test('Business: refreshed allocation wins over stale saved topology', () => {
+  const event = {
+    ...mockEvents[0],
+    id: 'event-refresh',
+    identityKey: 'refresh',
+    allocations: [{ ...mockEvents[0].allocations[0], deviceCandidates: [{ name: 'TITAN NEW', managementIp: '192.0.2.30', branch: 'main', confidence: 'verified' }] }],
+  };
+  const generated = generateTopology(event, '2026-12-01T00:00:00.000Z');
+  const saved = {
+    ...generated,
+    revision: 'old-revision',
+    nodes: generated.nodes.map((node) => ({ ...node, label: 'TITAN OLD', managementIp: '192.0.2.99' })),
+  };
+  const merged = mergeTopologyOverride(generated, saved);
+  assert.equal(merged.nodes[0].label, 'TITAN NEW');
+  assert.equal(merged.nodes[0].managementIp, '192.0.2.30');
+  assert.match(merged.warnings.join(' '), /conflicted/);
+});
+
+test('Business: ambiguous many-to-many role mapping does not create all-to-all edges', () => {
+  const event = {
+    ...mockEvents[0],
+    id: 'event-ambiguous',
+    identityKey: 'ambiguous',
+    allocations: [
+      { ...mockEvents[0].allocations[0], role: 'decoder', branch: 'unknown', deviceCandidates: [{ name: 'DEC-A', branch: 'unknown', confidence: 'inferred' }, { name: 'DEC-B', branch: 'unknown', confidence: 'inferred' }] },
+      { ...mockEvents[0].allocations[0], role: 'processor', branch: 'unknown', deviceCandidates: [{ name: 'PROC-A', branch: 'unknown', confidence: 'inferred' }, { name: 'PROC-B', branch: 'unknown', confidence: 'inferred' }] },
+    ],
+  };
+  const topology = generateTopology(event, '2026-12-01T00:00:00.000Z');
+  assert.equal(topology.edges.length, 0);
+  assert.match(topology.warnings.join(' '), /ambiguous/);
+});
+
+test('Business: expired checklist date is archived without lifecycle mutation', () => {
+  const event = { ...mockEvents[0], id: 'event-expired', identityKey: 'expired', checklistDate: '2026-12-03', endsAt: '2026-12-03T23:00:00+07:00' };
+  assert.equal(isChecklistDateActive([event], '2026-12-03', {}, Date.parse('2026-12-05T00:00:00+07:00')), false);
+  assert.equal(isChecklistDateActive([{ ...event, endsAt: '2026-12-05T23:00:00+07:00' }], '2026-12-03', {}, Date.parse('2026-12-05T00:00:00+07:00')), true);
+});
+
+test('Business: event sorting preserves health priority then start and stable ID', () => {
+  const first = { ...mockEvents[0], id: 'event-b', identityKey: 'b', startsAt: '2026-12-05T10:00:00+07:00' };
+  const second = { ...mockEvents[0], id: 'event-a', identityKey: 'a', startsAt: first.startsAt };
+  const later = { ...mockEvents[0], id: 'event-c', identityKey: 'c', startsAt: '2026-12-05T11:00:00+07:00' };
+  const sorted = sortMonitoredEvents([later, first, second], [{ eventId: later.id, health: 'warning', alarmIds: [] }]);
+  assert.deepEqual(sorted.map((event) => event.id), [later.id, second.id, first.id]);
 });
 
 test('Business: HN Transcoder IPv4 preserves physical identity and management IP', () => {

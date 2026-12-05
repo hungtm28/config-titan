@@ -3,6 +3,8 @@ import type { Event } from '../domain/models';
 export interface WorkbookSheetRow {
   name: string;
   rows: unknown[][];
+  hidden?: boolean;
+  hiddenRows?: number[];
 }
 
 export interface WorkbookRows {

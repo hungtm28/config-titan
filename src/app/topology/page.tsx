@@ -9,6 +9,7 @@ import { TopologyFlow } from '@/modules/live-event-topology/ui/topology-flow';
 import { useTopologyWorkspace } from '@/modules/live-event-topology/ui/topology-provider';
 import { rememberTopologyPath } from '@/modules/live-event-topology/ui/topology-navigation';
 import { operationalDateAt } from '@/modules/live-event-topology/application/operational-date';
+import { isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '@/modules/live-event-topology/application/monitoring-state';
 
 export default function TopologyMonitoringPage() {
   const router = useRouter();
@@ -27,11 +28,7 @@ export default function TopologyMonitoringPage() {
   const visibleEvents = useMemo(() => dayEvents.filter((event) => lifecycleOverrides[event.id]?.status !== 'deleted'), [dayEvents, lifecycleOverrides]);
   const monitoredEvents = useMemo(() => visibleEvents.filter((event) => lifecycleOverrides[event.id]?.status !== 'ended'), [visibleEvents, lifecycleOverrides]);
   const endedEvents = useMemo(() => visibleEvents.filter((event) => lifecycleOverrides[event.id]?.status === 'ended'), [visibleEvents, lifecycleOverrides]);
-  const sortedEvents = useMemo(() => [...monitoredEvents].sort((a, b) => {
-    const ranks = { critical: 3, warning: 2, offline: 4, healthy: 1, unknown: 0 };
-    return (ranks[health.find((item) => item.eventId === b.id)?.health ?? 'unknown'] ?? 0)
-      - (ranks[health.find((item) => item.eventId === a.id)?.health ?? 'unknown'] ?? 0);
-  }), [monitoredEvents, health]);
+  const sortedEvents = useMemo(() => sortMonitoredEvents(monitoredEvents, health), [monitoredEvents, health]);
   const checklistDates = useMemo(() => [...new Set(events.map((event) => event.checklistDate))].sort(), [events]);
   const nowInVietnam = new Date();
   const vietnamParts = new Intl.DateTimeFormat('en-CA', {
@@ -41,11 +38,8 @@ export default function TopologyMonitoringPage() {
   const today = `${vietnamParts.find((part) => part.type === 'year')?.value}-${vietnamParts.find((part) => part.type === 'month')?.value}-${vietnamParts.find((part) => part.type === 'day')?.value}`;
   const currentTime = `${vietnamParts.find((part) => part.type === 'hour')?.value}:${vietnamParts.find((part) => part.type === 'minute')?.value}`;
   const operationalToday = operationalDateAt(today, currentTime, operationalCutoff);
-  const hasActiveOnDate = (date: string) => events.some((event) =>
-    event.checklistDate === date
-    && lifecycleOverrides[event.id]?.status !== 'ended'
-    && lifecycleOverrides[event.id]?.status !== 'deleted',
-  );
+  const now = Date.now();
+  const hasActiveOnDate = (date: string) => isChecklistDateActive(events, date, lifecycleOverrides, now);
   const activeDates = checklistDates.filter((date) => date >= operationalToday || hasActiveOnDate(date));
   const pastDates = checklistDates.filter((date) => date < operationalToday && !hasActiveOnDate(date));
   const selectMonitoringDate = (date: string) => {
@@ -55,6 +49,7 @@ export default function TopologyMonitoringPage() {
     );
     setMonitoringDate(date);
     setSelectedNode(undefined);
+    setPinnedId(validatePinnedEvent(events, pinnedId, date));
     if (eligible) setSelectedEventId(eligible.id);
     setAutoSwitch(false);
   };
@@ -242,6 +237,7 @@ export default function TopologyMonitoringPage() {
                 ))}
               </div>
               {selectedEvent.needsReview.length > 0 && <p className="mt-2 text-amber-500">Warning: {selectedEvent.needsReview.join('; ')}</p>}
+              {selectedTopology?.warnings.length > 0 && <p className="mt-2 text-amber-500">Topology conflict: {selectedTopology.warnings.join('; ')}</p>}
             </div>
           )}
         </section>

@@ -12,6 +12,7 @@ const titles = [
 
 export const mockEvents: Event[] = titles.map(([title, site, eventType], index) => ({
   id: `mock-event-${index + 1}`,
+  identityKey: `mock:${index + 1}`,
   title,
   checklistDate: `2026-01-${String(index + 10).padStart(2, '0')}`,
   startsAt: `2026-01-${String(index + 10).padStart(2, '0')}T${String(8 + index).padStart(2, '0')}:00:00+07:00`,
