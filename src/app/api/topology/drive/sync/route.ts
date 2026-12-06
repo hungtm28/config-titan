@@ -8,10 +8,10 @@ import { authorizeDriveRequest, safeDriveError, unauthorizedDriveResponse } from
 const repository = new InMemorySnapshotRepository();
 
 export async function POST(request: Request) {
-  if (!authorizeDriveRequest(request)) return unauthorizedDriveResponse();
+  if (!authorizeDriveRequest(request, 'operator')) return unauthorizedDriveResponse();
   try {
     const body = await request.json() as { fileUrl?: string; fileId?: string; month?: number; year?: number };
-    const fileId = parseDriveFileId(body.fileId ?? body.fileUrl ?? '');
+    const fileId = parseDriveFileId(body.fileId?.trim() || body.fileUrl?.trim() || '');
     if (!fileId) throw new Error('DRIVE_INVALID_FILE_ID');
     assertAllowedDriveFile(fileId);
     if (!driveConfigurationStatus().configured) throw new Error('DRIVE_NOT_CONFIGURED');

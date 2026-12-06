@@ -2,6 +2,8 @@ import 'server-only';
 
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { readSession } from '../../server/internal-session';
+import { canAccess, type InternalRole } from '../../domain/internal-role';
 
 function sameSecret(left: string, right: string) {
   const a = Buffer.from(left);
@@ -9,7 +11,8 @@ function sameSecret(left: string, right: string) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function authorizeDriveRequest(request: Request) {
+export function authorizeDriveRequest(request: Request, requiredRole: InternalRole = 'operator') {
+  if (canAccess(readSession(request), requiredRole)) return true;
   const expected = process.env.HEADEND_DRIVE_API_TOKEN;
   if (!expected) return false;
   const supplied = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? '';

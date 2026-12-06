@@ -6,7 +6,7 @@ export function parseDriveFileId(input: string): string | undefined {
   try {
     const url = new URL(value);
     if (url.hostname !== 'drive.google.com' && url.hostname !== 'docs.google.com') return undefined;
-    const fileMatch = url.pathname.match(/\/file\/d\/([A-Za-z0-9_-]+)/);
+    const fileMatch = url.pathname.match(/\/(?:file|spreadsheets)\/d\/([A-Za-z0-9_-]+)/);
     if (fileMatch && driveFilePattern.test(fileMatch[1])) return fileMatch[1];
     const queryId = url.searchParams.get('id');
     return queryId && driveFilePattern.test(queryId) ? queryId : undefined;

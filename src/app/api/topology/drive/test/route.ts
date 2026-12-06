@@ -6,10 +6,10 @@ import { assertAllowedDriveFile, driveConfigurationStatus, parseDriveFileId } fr
 import { authorizeDriveRequest, safeDriveError, unauthorizedDriveResponse } from '@/modules/live-event-topology/adapters/google-drive-xlsx/drive-api-security';
 
 export async function POST(request: Request) {
-  if (!authorizeDriveRequest(request)) return unauthorizedDriveResponse();
+  if (!authorizeDriveRequest(request, 'viewer')) return unauthorizedDriveResponse();
   try {
     const body = await request.json() as { fileUrl?: string; fileId?: string; month?: number; year?: number };
-    const fileId = parseDriveFileId(body.fileId ?? body.fileUrl ?? '');
+    const fileId = parseDriveFileId(body.fileId?.trim() || body.fileUrl?.trim() || '');
     if (!fileId) throw new Error('DRIVE_INVALID_FILE_ID');
     assertAllowedDriveFile(fileId);
     const configuration = driveConfigurationStatus();

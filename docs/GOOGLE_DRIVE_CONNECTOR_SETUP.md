@@ -105,3 +105,15 @@ Architecture portable:
 - scheduler/Windows Service ở Phase 6C.4.
 
 Không chạy connector với dữ liệu vận hành thật trên Vercel cho đến khi security review được phê duyệt.
+
+## 8. Session nội bộ Phase 6C.3a
+
+Cấu hình ba passphrase riêng:
+
+- `HEADEND_VIEWER_PASSPHRASE`: xem status và Test Connection.
+- `HEADEND_OPERATOR_PASSPHRASE`: được Sync Now.
+- `HEADEND_ADMIN_PASSPHRASE`: sửa Google Drive source settings.
+
+`HEADEND_INTERNAL_SESSION_SECRET` phải là random server secret dài, không đưa vào frontend. Login tạo HttpOnly, SameSite=Strict cookie có thời hạn 8 giờ. Không lưu access token trong LocalStorage.
+
+Passphrase phải được cung cấp qua kênh nội bộ ngoài Git/chat. Nếu session chưa cấu hình, Drive Test/Sync vẫn protected nhưng UI chỉ hiển thị yêu cầu xác thực.

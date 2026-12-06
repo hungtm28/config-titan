@@ -353,6 +353,7 @@ test('Business: operational clock marks overdue Events for confirmation without 
 
 test('Business: Drive URL validation accepts only supported Drive file references', () => {
   assert.equal(parseDriveFileId('https://drive.google.com/file/d/syntheticFileId123/view'), 'syntheticFileId123');
+  assert.equal(parseDriveFileId('https://docs.google.com/spreadsheets/d/syntheticFileId123/edit'), 'syntheticFileId123');
   assert.equal(parseDriveFileId('https://docs.google.com/document/d/not-a-file'), undefined);
   assert.equal(parseDriveFileId('https://example.com/file/d/syntheticFileId123/view'), undefined);
   assert.equal(parseDriveFileId('not a file id'), undefined);
@@ -419,6 +420,16 @@ test('Business: Drive provider rejects oversized or non-XLSX metadata before dow
   const provider = new GoogleDriveEventProvider('syntheticFileId123', { sourceId: 'test', selectedMonth: 12, selectedYear: 2026 }, client, repository, 1024, parser);
   await assert.rejects(() => provider.sync(), /DRIVE_NOT_XLSX/);
   assert.equal(downloads, 0);
+});
+
+test('Business: Drive access roles enforce viewer test and operator sync boundaries', async () => {
+  const { canAccess } = await import('../../src/modules/live-event-topology/domain/internal-role.ts');
+  assert.equal(canAccess('viewer', 'viewer'), true);
+  assert.equal(canAccess('viewer', 'operator'), false);
+  assert.equal(canAccess('operator', 'operator'), true);
+  assert.equal(canAccess('operator', 'admin'), false);
+  assert.equal(canAccess('admin', 'admin'), true);
+  assert.equal(canAccess(undefined, 'viewer'), false);
 });
 
 test('Business: HN Transcoder IPv4 preserves physical identity and management IP', () => {

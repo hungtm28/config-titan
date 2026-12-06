@@ -13,38 +13,69 @@ import { useTopologyWorkspace, type SimulationScenario } from '@/modules/live-ev
 const sourceKey = 'headend-studio:topology:source-settings:v1';
 
 export default function TopologySettingsPage() {
-  const { events, setEvents, setSelectedEventId, scenario, setScenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff } = useTopologyWorkspace();
-  const [sourceUrl, setSourceUrl] = useState('');
-  const [month, setMonth] = useState('12');
-  const [year, setYear] = useState('2026');
-  const [status, setStatus] = useState('Chưa kết nối nguồn');
+  const { events, setEvents, selectedEventId, setSelectedEventId, scenario, setScenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig } = useTopologyWorkspace();
+  const { fileUrl: sourceUrl, fileId, month, year, type: sourceType } = sourceConfig;
+  const setSourceUrl = (fileUrl: string) => setSourceConfig((current) => ({ ...current, fileUrl }));
+  const setFileId = (fileId: string) => setSourceConfig((current) => ({ ...current, fileId }));
+  const setMonth = (month: string) => setSourceConfig((current) => ({ ...current, month }));
+  const setYear = (year: string) => setSourceConfig((current) => ({ ...current, year }));
+  const setSourceType = (type: typeof sourceConfig.type) => setSourceConfig((current) => ({ ...current, type }));
+  const [status, setStatus] = useState(
+    sourceStatus.type === 'google-drive-xlsx' && sourceStatus.status === 'connected'
+      ? `Google Drive snapshot đã sẵn sàng: ${sourceStatus.eventCount} Event.`
+      : 'Chưa kết nối nguồn',
+  );
   const [day, setDay] = useState('05');
   const [syncHistory, setSyncHistory] = useState<string[]>([]);
   const [lastFile, setLastFile] = useState<File>();
-  const [sourceType, setSourceType] = useState<'local-xlsx' | 'google-drive-xlsx'>('local-xlsx');
-  const [fileId, setFileId] = useState('');
-  const [connectionStatus, setConnectionStatus] = useState('Not Configured');
-  const [lastAttempt, setLastAttempt] = useState('');
-  const [lastSuccessfulSync, setLastSuccessfulSync] = useState('');
-  const [sourceVersion, setSourceVersion] = useState('');
+  const [connectionStatus, setConnectionStatus] = useState(
+    sourceStatus.status === 'connected' ? 'connected' : 'Not Configured',
+  );
+  const [lastAttempt, setLastAttempt] = useState(sourceStatus.lastAttempt ?? '');
+  const [lastSuccessfulSync, setLastSuccessfulSync] = useState(sourceStatus.lastSuccessfulSync ?? '');
+  const [sourceVersion, setSourceVersion] = useState(sourceStatus.sourceVersion ?? '');
   const [errorMessage, setErrorMessage] = useState('');
+  const [eventCount, setEventCount] = useState(sourceStatus.eventCount);
+  const [worksheetCount, setWorksheetCount] = useState(sourceStatus.worksheetCount);
+  const [passphrase, setPassphrase] = useState('');
+  const [internalRole, setInternalRole] = useState<'viewer' | 'operator' | 'admin' | undefined>();
+  const [authMessage, setAuthMessage] = useState('');
   const lastAutoSyncDay = useRef('');
 
   useEffect(() => {
+    void fetch('/api/topology/auth').then((response) => response.json()).then((result: { authenticated: boolean; role?: 'viewer' | 'operator' | 'admin' }) => {
+      if (result.authenticated) setInternalRole(result.role);
+    });
     void fetch('/api/topology/drive/status')
       .then((response) => response.json() as Promise<{ status: string; message: string }>)
       .then((result) => {
-        setConnectionStatus(result.status === 'not-configured' ? 'Not Configured' : 'Protected');
-        setErrorMessage(result.message);
+        if (sourceStatus.status !== 'connected') {
+          setConnectionStatus(result.status === 'not-configured' ? 'Not Configured' : 'Protected');
+          setErrorMessage(result.message);
+        }
       })
       .catch(() => {
         setConnectionStatus('Not Configured');
         setErrorMessage('Không xác định được trạng thái backend Drive.');
       });
-  }, []);
+  }, [sourceStatus.status]);
+
+  const login = async () => {
+    const response = await fetch('/api/topology/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passphrase }),
+    });
+    const result = await response.json() as { authenticated: boolean; role?: 'viewer' | 'operator' | 'admin'; message?: string };
+    setPassphrase('');
+    setInternalRole(result.authenticated ? result.role : undefined);
+    setAuthMessage(result.message ?? (result.authenticated ? `Đã xác thực: ${result.role}` : 'Xác thực thất bại.'));
+  };
 
   const driveRequest = async (operation: 'test' | 'sync') => {
-    setLastAttempt(new Date().toISOString());
+    const attemptedAt = new Date().toISOString();
+    setLastAttempt(attemptedAt);
+    setSourceStatus((current) => ({ ...current, lastAttempt: attemptedAt }));
     setConnectionStatus('Testing');
     setErrorMessage('');
     const response = await fetch(`/api/topology/drive/${operation}`, {
@@ -66,6 +97,9 @@ export default function TopologySettingsPage() {
     if (!response.ok || !result.ok) {
       setConnectionStatus(response.status === 401 ? 'Authorization Required' : 'Error');
       setErrorMessage(result.message ?? 'Drive request thất bại.');
+      if (response.status !== 401) {
+        setSourceStatus((current) => ({ ...current, type: 'google-drive-xlsx', status: 'error' }));
+      }
       return;
     }
     if (result.fileId) setFileId(result.fileId);
@@ -73,13 +107,34 @@ export default function TopologySettingsPage() {
     if (operation === 'sync') setLastSuccessfulSync(result.lastSuccessfulSync ?? new Date().toISOString());
     setConnectionStatus(result.status ?? 'Connected');
     if (operation === 'sync' && result.snapshot) {
+      const previousEventIds = new Set(events.map((event) => event.id));
       setEvents(result.snapshot.events);
-      const selected = result.snapshot.events.find((event) => event.checklistDate === monitoringDate) ?? result.snapshot.events[0];
+      const requestedDate = `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+      const selected = result.snapshot.events.find((event) => event.id === selectedEventId)
+        ?? result.snapshot.events.find((event) => event.checklistDate === monitoringDate)
+        ?? result.snapshot.events.find((event) => event.checklistDate === requestedDate)
+        ?? result.snapshot.events[0];
       if (selected) {
         setMonitoringDate(selected.checklistDate);
         setSelectedEventId(selected.id);
       }
-      setStatus(`Google Drive sync ${result.eventCount ?? result.snapshot.events.length} Event.`);
+      const worksheets = new Set(result.snapshot.events.map((event) => event.sourceCoordinates[0]?.worksheet).filter(Boolean));
+      setEventCount(result.snapshot.events.length);
+      setWorksheetCount(worksheets.size);
+      setSourceStatus({
+        type: 'google-drive-xlsx',
+        status: 'connected',
+        lastSuccessfulSync: result.lastSuccessfulSync,
+        lastAttempt: attemptedAt,
+        eventCount: result.snapshot.events.length,
+        worksheetCount: worksheets.size,
+        sourceVersion: result.sourceVersion,
+      });
+      if (result.snapshot.events.every((event) => previousEventIds.has(event.id))) {
+        setStatus(`Google Drive sync hoàn tất, Event identity được giữ.`);
+      } else {
+        setStatus(`Google Drive sync ${result.eventCount ?? result.snapshot.events.length} Event.`);
+      }
     }
   };
 
@@ -103,7 +158,15 @@ export default function TopologySettingsPage() {
     setSyncHistory((items) => [`${startedAt.toLocaleString('vi-VN')} · ${snapshot.events.length} Event`, ...items].slice(0, 8));
     window.localStorage.setItem(sourceKey, JSON.stringify({ sourceUrl, month, year, day, lastSync: startedAt.toISOString() }));
     setLastFile(file);
-  }, [day, month, monitoringDate, setEvents, setMonitoringDate, setSelectedEventId, sourceUrl, year]);
+    setSourceStatus({
+      type: 'local-xlsx',
+      status: 'connected',
+      lastSuccessfulSync: startedAt.toISOString(),
+      lastAttempt: startedAt.toISOString(),
+      eventCount: snapshot.events.length,
+      worksheetCount: new Set(snapshot.events.map((event) => event.sourceCoordinates[0]?.worksheet).filter(Boolean)).size,
+    });
+  }, [day, month, monitoringDate, setEvents, setMonitoringDate, setSelectedEventId, setSourceStatus, sourceUrl, year]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -130,9 +193,26 @@ export default function TopologySettingsPage() {
       </div>
       <section className="grid gap-4 rounded-lg border bg-card/50 p-4 lg:grid-cols-2">
         <div className="space-y-3">
+          {!internalRole ? (
+            <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3">
+              <Label htmlFor="internal-passphrase">Đăng nhập nội bộ</Label>
+              <div className="mt-2 flex gap-2">
+                <Input id="internal-passphrase" type="password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} placeholder="Passphrase của role được cấp" />
+                <Button onClick={() => void login()} disabled={!passphrase}>Đăng nhập</Button>
+              </div>
+              <p className="mt-2 text-[10px] text-muted-foreground">Session được ký phía server và lưu trong HttpOnly cookie; không dùng LocalStorage.</p>
+            </div>
+          ) : (
+            <p className="rounded border bg-background/50 p-3 text-xs">Đã xác thực: <b className="uppercase">{internalRole}</b></p>
+          )}
+          {authMessage && <p className="text-xs text-muted-foreground">{authMessage}</p>}
           <div>
             <Label>Checklist Source Type</Label>
-            <Select value={sourceType} onValueChange={(value) => setSourceType(value as typeof sourceType)}>
+            <Select value={sourceType} onValueChange={(value) => {
+              const next = value as typeof sourceType;
+              if (next !== sourceType && events.length > 0 && !window.confirm('Chuyển nguồn Checklist sẽ thay Event snapshot hiện tại. Lifecycle và override chỉ áp dụng lại khi identity tương thích. Tiếp tục?')) return;
+              setSourceType(next);
+            }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="local-xlsx">Local XLSX</SelectItem>
@@ -141,11 +221,11 @@ export default function TopologySettingsPage() {
             </Select>
           </div>
           <Label htmlFor="source-url">Link Checklist</Label>
-          <Input id="source-url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="Google Drive link (chỉ lưu cấu hình local)" />
+          <Input id="source-url" value={sourceUrl} disabled={sourceType === 'google-drive-xlsx' && internalRole !== 'admin'} onChange={(event) => setSourceUrl(event.target.value)} placeholder="Google Drive link (server-controlled allowlist)" />
           {sourceType === 'google-drive-xlsx' && (
             <div>
               <Label htmlFor="drive-file-id">File ID</Label>
-              <Input id="drive-file-id" value={fileId} onChange={(event) => setFileId(event.target.value)} placeholder="Có thể để trống khi dùng URL" />
+              <Input id="drive-file-id" value={fileId} disabled={internalRole !== 'admin'} onChange={(event) => setFileId(event.target.value)} placeholder="Có thể để trống khi dùng URL" />
             </div>
           )}
           <div className="grid grid-cols-3 gap-3">
@@ -161,8 +241,8 @@ export default function TopologySettingsPage() {
           <div className="flex gap-2">
             {sourceType === 'google-drive-xlsx' ? (
               <>
-                <Button variant="outline" onClick={() => void driveRequest('test')}><CheckCircle2 className="mr-2 size-4" />Test Connection</Button>
-                <Button variant="outline" onClick={() => void driveRequest('sync')}><RefreshCw className="mr-2 size-4" />Sync Now</Button>
+                <Button variant="outline" disabled={!internalRole} onClick={() => void driveRequest('test')}><CheckCircle2 className="mr-2 size-4" />Test Connection</Button>
+                <Button variant="outline" disabled={!internalRole || internalRole === 'viewer'} onClick={() => void driveRequest('sync')}><RefreshCw className="mr-2 size-4" />Sync Now</Button>
               </>
             ) : (
               <>
@@ -178,11 +258,14 @@ export default function TopologySettingsPage() {
               <p>Source Version<br /><b className="break-all font-mono">{sourceVersion || '—'}</b></p>
               <p>Last Attempt<br /><b>{lastAttempt || '—'}</b></p>
               <p>Last Successful Sync<br /><b>{lastSuccessfulSync || '—'}</b></p>
+              <p>Event Count<br /><b>{eventCount || sourceStatus.eventCount || 0}</b></p>
+              <p>Worksheet Count<br /><b>{worksheetCount || sourceStatus.worksheetCount || 0}</b></p>
             </div>
           )}
           {errorMessage && <p className="rounded border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-500">{errorMessage}</p>}
           <p className="rounded border bg-background/50 p-3 text-xs text-muted-foreground">{status}</p>
           <p className="text-[10px] text-muted-foreground">Workbook được xử lý trong trình duyệt, không upload server, không copy vào repository/public và không lưu raw bytes vào LocalStorage.</p>
+          {sourceType === 'google-drive-xlsx' && <p className="text-[10px] text-muted-foreground">Snapshot Drive là in-memory: mất khi server restart. Local XLSX Import vẫn là phương án dự phòng.</p>}
         </div>
         <div className="space-y-3">
           <p className="text-sm font-semibold">Lịch sử đồng bộ</p>

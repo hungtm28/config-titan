@@ -13,7 +13,7 @@ import { eventNeedsConfirmation, isChecklistDateActive, sortMonitoredEvents, val
 
 export default function TopologyMonitoringPage() {
   const router = useRouter();
-  const { events, topologies, alarms, health, selectedEventId, setSelectedEventId, scenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId } = useTopologyWorkspace();
+  const { events, topologies, alarms, health, selectedEventId, setSelectedEventId, scenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, sourceStatus } = useTopologyWorkspace();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [selectedNode, setSelectedNode] = useState<string>();
@@ -110,6 +110,16 @@ export default function TopologyMonitoringPage() {
         <Badge variant="outline">Ngày {monitoringDate.split('-').reverse().join('/')}</Badge>
         <Badge variant="outline">{selectedEvent?.id.startsWith('mock-') ? 'Mock Checklist' : 'Checklist XLSX'}</Badge>
         <Badge className="bg-cyan-500/15 text-cyan-400">SIMULATION: {scenario}</Badge>
+        <Badge variant="outline">
+          {sourceStatus.type === 'google-drive-xlsx' ? 'Google Drive' : sourceStatus.type === 'local-xlsx' ? 'Local XLSX' : 'Mock'}
+          {' · '}{sourceStatus.status === 'connected' ? 'Connected' : sourceStatus.status === 'stale' ? 'Stale' : sourceStatus.status === 'error' ? 'Error' : 'Unknown'}
+        </Badge>
+        {sourceStatus.type !== 'mock' && (
+          <span className="text-[10px] text-muted-foreground">
+            {sourceStatus.lastSuccessfulSync ? `Sync ${new Date(sourceStatus.lastSuccessfulSync).toLocaleTimeString('vi-VN')}` : 'Chưa sync'}
+            {' · '}{sourceStatus.eventCount} Event · {sourceStatus.worksheetCount} sheet
+          </span>
+        )}
         <span className="text-xs text-muted-foreground">{monitoredEvents.length} đang theo dõi · {endedEvents.length} đã kết thúc · {warningCount} Warning · {criticalCount} Critical</span>
       </header>
       <div className="shrink-0 border-b bg-card/80 px-4 py-2">

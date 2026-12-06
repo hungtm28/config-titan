@@ -59,7 +59,29 @@ interface WorkspaceValue {
   setAutoSwitch: React.Dispatch<React.SetStateAction<boolean>>;
   pinnedId?: string;
   setPinnedId: React.Dispatch<React.SetStateAction<string | undefined>>;
+  sourceStatus: WorkspaceSourceStatus;
+  setSourceStatus: React.Dispatch<React.SetStateAction<WorkspaceSourceStatus>>;
+  sourceConfig: WorkspaceSourceConfig;
+  setSourceConfig: React.Dispatch<React.SetStateAction<WorkspaceSourceConfig>>;
 }
+
+export type WorkspaceSourceStatus = {
+  type: 'mock' | 'local-xlsx' | 'google-drive-xlsx';
+  status: 'unknown' | 'connected' | 'stale' | 'error' | 'not-configured';
+  lastSuccessfulSync?: string;
+  lastAttempt?: string;
+  eventCount: number;
+  worksheetCount: number;
+  sourceVersion?: string;
+};
+
+export type WorkspaceSourceConfig = {
+  type: 'local-xlsx' | 'google-drive-xlsx';
+  fileUrl: string;
+  fileId: string;
+  month: string;
+  year: string;
+};
 
 export type EventLifecycleOverride = {
   eventId: string;
@@ -78,6 +100,19 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   const [operationalCutoff, setOperationalCutoff] = useState('05:00');
   const [autoSwitch, setAutoSwitch] = useState(false);
   const [pinnedId, setPinnedId] = useState<string>();
+  const [sourceStatus, setSourceStatus] = useState<WorkspaceSourceStatus>({
+    type: 'mock',
+    status: 'unknown',
+    eventCount: mockEvents.length,
+    worksheetCount: 1,
+  });
+  const [sourceConfig, setSourceConfig] = useState<WorkspaceSourceConfig>({
+    type: 'local-xlsx',
+    fileUrl: '',
+    fileId: '',
+    month: '12',
+    year: '2026',
+  });
   const [scenario, setScenario] = useState<SimulationScenario>('normal');
   const [savedTopologies, setSavedTopologies] = useState<Record<string, TopologyOverrideDelta | GeneratedTopology>>({});
   const [lifecycleOverrides, setLifecycleOverrides] = useState<Record<string, EventLifecycleOverride>>({});
@@ -218,7 +253,7 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
     updateLifecycle(eventId, deleted ? 'deleted' : 'active');
 
   return (
-    <WorkspaceContext.Provider value={{ events, setEvents, topologies, alarms, health, scenario, setScenario, selectedEventId, setSelectedEventId, saveTopology, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId }}>
+    <WorkspaceContext.Provider value={{ events, setEvents, topologies, alarms, health, scenario, setScenario, selectedEventId, setSelectedEventId, saveTopology, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig }}>
       {children}
     </WorkspaceContext.Provider>
   );
