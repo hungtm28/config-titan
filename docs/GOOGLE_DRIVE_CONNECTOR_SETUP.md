@@ -1,0 +1,107 @@
+# Cấu hình Google Drive Connector Foundation
+
+## Phạm vi Phase 6C.2
+
+Connector:
+
+- chỉ chạy ở server;
+- dùng Google service account read-only;
+- chỉ tải file XLSX nằm trong allowlist;
+- dùng in-memory last-known-good snapshot;
+- mất snapshot khi tiến trình/server restart;
+- không triển khai scheduler 24/7, database cloud hay retry nền.
+
+Local XLSX Import vẫn là fallback.
+
+## 1. Google Cloud
+
+1. Chọn Google Cloud project nội bộ.
+2. Bật Google Drive API.
+3. Tạo service account riêng chỉ phục vụ Headend Studio Checklist.
+4. Không cấp domain-wide delegation trừ khi tổ chức có policy/approval riêng.
+5. Chia sẻ file XLSX hoặc folder nguồn với email service account ở quyền Viewer.
+6. Xác nhận file là XLSX, không phải Google Sheet native.
+7. Tạo credential service account theo cơ chế key/managed workload được tổ chức duyệt.
+
+Không tạo project hoặc service account bằng code trong repository. Không gửi private key qua chat hoặc commit vào Git.
+
+## 2. Cấu hình local
+
+Sao chép danh sách tên biến từ `.env.example` vào `.env.local`; không commit file đó.
+
+Biến tối thiểu:
+
+- `GOOGLE_SERVICE_ACCOUNT_CLIENT_EMAIL`
+- `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`
+- `HEADEND_DRIVE_ALLOWED_FILE_IDS`
+- `HEADEND_DRIVE_API_TOKEN`
+- `HEADEND_DRIVE_MAX_BYTES`
+
+Có thể thay cặp email/private key bằng `GOOGLE_SERVICE_ACCOUNT_CREDENTIALS_JSON`.
+
+Lưu ý private key:
+
+- private key multiline có thể được encode bằng `\n`;
+- nếu dùng secret manager/platform, ưu tiên mount/inject trực tiếp vào process;
+- private key và API token không được tiền tố `NEXT_PUBLIC_`.
+
+## 3. Allowlist
+
+`HEADEND_DRIVE_ALLOWED_FILE_IDS` là danh sách File ID, phân tách bằng dấu phẩy.
+
+Connector từ chối:
+
+- URL không thuộc Google Drive/Docs;
+- File ID không hợp lệ;
+- File ID không nằm trong allowlist;
+- MIME không phải XLSX;
+- file vượt `HEADEND_DRIVE_MAX_BYTES`.
+
+Mỗi lần người vận hành đổi link Checklist tháng mới, cập nhật allowlist server-side. UI không được tự mở quyền cho File ID mới.
+
+## 4. Authorization
+
+Test Connection và Sync Now hiện yêu cầu:
+
+```text
+Authorization: Bearer <HEADEND_DRIVE_API_TOKEN>
+```
+
+Token chỉ dùng giữa trusted internal client/server; không nhúng vào JavaScript. App hiện chưa có hệ thống đăng nhập/authorization hoàn chỉnh, vì vậy nút browser có thể trả `Authorization Required` dù credential Drive đã cấu hình. Đây là hành vi bảo vệ, không phải false Connected.
+
+Khi bổ sung session/role access ở phase sau, endpoint phải map actor được duyệt sang quyền Drive thay vì gọi API với token trong browser.
+
+## 5. Kiểm thử kết nối an toàn
+
+Request Test Connection chỉ:
+
+- xác nhận credential;
+- xác thực Google;
+- đọc metadata;
+- kiểm tra quyền Viewer, MIME XLSX và size.
+
+Không download workbook.
+
+Ví dụ lệnh nội bộ có thể dùng curl với biến môi trường shell, nhưng không ghi token vào lịch sử/log công khai.
+
+## 6. In-memory snapshot
+
+Sync Now chỉ lưu:
+
+- source version;
+- parsed Event snapshot;
+- last successful sync;
+- modified time.
+
+Snapshot biến mất khi tiến trình restart. Phase 6C.3 mới bổ sung SnapshotRepository persistence, history/reconciliation và recovery dài hạn.
+
+## 7. Internal Windows Server
+
+Architecture portable:
+
+- dùng biến môi trường/secret store của Windows Service;
+- Drive auth/client và repository interface không phụ thuộc Vercel;
+- thay in-memory repository bằng local database adapter ở Phase 6C.3;
+- scheduler/Windows Service ở Phase 6C.4.
+
+Không chạy connector với dữ liệu vận hành thật trên Vercel cho đến khi security review được phê duyệt.

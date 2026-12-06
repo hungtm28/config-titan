@@ -10,6 +10,8 @@ import { eventNeedsConfirmation, isChecklistDateActive, sortMonitoredEvents, val
 import { mergeTopologyOverride } from '../../src/modules/live-event-topology/application/topology-override.ts';
 import { migrateLifecycle } from '../../src/modules/live-event-topology/application/lifecycle-migration.ts';
 import { parseVisibilityXml } from '../../src/modules/live-event-topology/adapters/local-xlsx/xlsx-visibility.ts';
+import { GoogleDriveEventProvider } from '../../src/modules/live-event-topology/adapters/google-drive-xlsx/google-drive-event-provider.ts';
+import { parseDriveFileId } from '../../src/modules/live-event-topology/adapters/google-drive-xlsx/drive-source.ts';
 
 test('Business: XLSX rows identify sanitized multi-line HCM allocation', () => {
   const result = new WorkbookXlsxParser().parse({
@@ -347,6 +349,76 @@ test('Business: operational clock marks overdue Events for confirmation without 
   const overdue = { ...mockEvents[0], endsAt: '2026-12-05T04:00:00+07:00' };
   assert.equal(eventNeedsConfirmation(overdue, undefined, Date.parse('2026-12-05T05:00:00+07:00')), true);
   assert.equal(eventNeedsConfirmation(overdue, 'ended', Date.parse('2026-12-05T05:00:00+07:00')), false);
+});
+
+test('Business: Drive URL validation accepts only supported Drive file references', () => {
+  assert.equal(parseDriveFileId('https://drive.google.com/file/d/syntheticFileId123/view'), 'syntheticFileId123');
+  assert.equal(parseDriveFileId('https://docs.google.com/document/d/not-a-file'), undefined);
+  assert.equal(parseDriveFileId('https://example.com/file/d/syntheticFileId123/view'), undefined);
+  assert.equal(parseDriveFileId('not a file id'), undefined);
+});
+
+test('Business: Drive provider does not download or parse unchanged XLSX source', async () => {
+  let downloads = 0;
+  let parses = 0;
+  const metadata = {
+    id: 'syntheticFileId123',
+    name: 'synthetic.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    size: 100,
+    modifiedTime: '2026-12-01T00:00:00Z',
+    version: '7',
+    md5Checksum: 'synthetic-checksum',
+  };
+  const client = {
+    async getMetadata() { return metadata; },
+    async downloadXlsx() { downloads += 1; return new Uint8Array([80, 75]); },
+  };
+  const parser = {
+    parse() { return { events: [], warnings: [], rejectedSheets: [] }; },
+    async parseBytes() { parses += 1; return { events: [mockEvents[0]], warnings: [], rejectedSheets: [] }; },
+  };
+  const repository = (() => {
+    let record;
+    return {
+      async get() { return record; },
+      async put(_fileId, next) { record = next; },
+    };
+  })();
+  const provider = new GoogleDriveEventProvider(
+    metadata.id,
+    { sourceId: metadata.id, selectedMonth: 12, selectedYear: 2026 },
+    client,
+    repository,
+    1024,
+    parser,
+  );
+  assert.equal((await provider.sync()).changed, true);
+  assert.equal((await provider.sync()).changed, false);
+  assert.equal(downloads, 1);
+  assert.equal(parses, 1);
+});
+
+test('Business: Drive provider rejects oversized or non-XLSX metadata before download', async () => {
+  let downloads = 0;
+  const repository = { async get() {}, async put() {} };
+  const parser = { parse() { throw new Error('unused'); }, async parseBytes() { throw new Error('unused'); } };
+  const client = {
+    async getMetadata() {
+      return {
+        id: 'syntheticFileId123',
+        name: 'synthetic.xlsx',
+        mimeType: 'application/pdf',
+        size: 10,
+        modifiedTime: '2026-12-01T00:00:00Z',
+        version: '1',
+      };
+    },
+    async downloadXlsx() { downloads += 1; return new Uint8Array(); },
+  };
+  const provider = new GoogleDriveEventProvider('syntheticFileId123', { sourceId: 'test', selectedMonth: 12, selectedYear: 2026 }, client, repository, 1024, parser);
+  await assert.rejects(() => provider.sync(), /DRIVE_NOT_XLSX/);
+  assert.equal(downloads, 0);
 });
 
 test('Business: HN Transcoder IPv4 preserves physical identity and management IP', () => {
