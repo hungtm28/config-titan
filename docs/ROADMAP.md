@@ -142,6 +142,18 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 
 **Gate:** desktop/TV browser acceptance, performance budget và accessibility review.
 
+### Phase 6D.1 - Device Inventory & Resolver (Accepted)
+
+- Shared physical device domain, 51-device synthetic validation, private local inventory loader và HN First read-only UI.
+- Exact/contextual/alias resolver, cross-site shared HCM backup support và explicit unresolved/ambiguous/out-of-scope semantics.
+- Provider capability preparation cho future connectors; chưa polling, API device thật hoặc normalization monitoring state.
+
+### Phase 6D.1b - Deterministic Resolver Enhancement (Accepted)
+
+- R1 HCM Backup cross-site, R2 KUMO PhysicalOnly, R3 Nimble LogicalSignal và R4 NEA LogicalGroup.
+- Tách Resolved physical khỏi classification coverage; giữ alias owner-driven trong R5 deferred.
+- Chuẩn bị NEA channel provider interface; channel discovery/association thật và polling vẫn thuộc Phase 6D.5.
+
 ### Phase 6D.2 - Shared Internal Workspace State (technical debt)
 
 - Di chuyển canonical workspace state lên internal server để nhiều client đọc cùng snapshot nhất quán.

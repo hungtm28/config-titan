@@ -239,6 +239,36 @@ Synthetic `Business:` tests bao phủ root object/array, đa Job, Job thứ hai 
 
 Automated `Business:` coverage mới nằm trong `drive-sync-phase6c3b.test.mjs`; các provider/role tests hiện có tiếp tục kiểm tra unchanged metadata, metadata validation và role boundary.
 
+## Phase 6D.1 — Device Inventory & Resolver
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| INV-01 | Synthetic inventory HN/HCM | 51 total, HN 28, HCM shared 23. |
+| INV-02 | Duplicate ID hoặc management address | Validation fail rõ ràng, không load. |
+| INV-03 | Inventory không cấu hình/đường dẫn invalid | `Inventory Not Configured`; không hiển thị 51 thiết bị giả. |
+| RES-01 | Exact management IP | Resolve đúng canonical device identity. |
+| RES-02 | Suffix thiếu context / đủ site+block | Thiếu context không chọn; đủ context resolve duy nhất. |
+| RES-03 | Suffix nhiều candidate | Ambiguous, không tự chọn. |
+| RES-04 | Multicast allocation | OutOfScope; không suy control IP. |
+| RES-05 | Một device có nhiều Job | Jobs cùng physical device identity. |
+| HN4-01 | GW64/Transcoder Backup/NEA .223-.224 HCM | Cross-site shared devices resolve cho Event HN. |
+| HN4-02 | HCM Decoder/Encoder | OutOfScope khỏi active inventory. |
+| HN4-03 | KUMO | PhysicalOnly, không vào monitoring inventory. |
+| UI4-01 | Search/filter/detail | Site/Block/Product filter và Device Detail hoạt động; Unknown được giữ Unknown. |
+| SEC4-01 | Không có session / Viewer / Operator / Admin | Inventory chỉ Viewer+ được đọc; không có path mutation endpoint. |
+
+## Phase 6D.1b — Deterministic Resolver Enhancement
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| R1-01 | HCM Backup exact IP hoặc verified suffix, site inherited | Resolve duy nhất HCM Transcoder; Event Site HN không đổi. |
+| R1-02 | Explicit Device Site conflict / unknown suffix / multicast | Giữ Unresolved; không override/fuzzy/add device. |
+| R2-01 | KUMO chỉ có trong raw role hoặc source column | PhysicalOnly; không monitoring state. |
+| R3-01 | Nimble logical candidate / valid physical evidence | LogicalSignal khi thiếu physical evidence; physical evidence vẫn được resolve độc lập. |
+| R4-01 | Generic NEA có/không Channel | LogicalGroup PendingDiscovery/MissingChannelIdentity; verified IDs rỗng. |
+| R4-02 | NEA exact physical IP/alias | Physical Resolved không chuyển thành LogicalGroup. |
+| MET-01 | LogicalGroup/PhysicalOnly/LogicalSignal | Không cộng vào resolved physical; rate và coverage tính riêng. |
+
 ## Template Catalog Management — Phase 4A.2
 
 | ID | Kịch bản | Kết quả mong đợi |

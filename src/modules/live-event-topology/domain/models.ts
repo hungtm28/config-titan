@@ -57,6 +57,7 @@ export interface DeviceCandidate {
   confidence: Confidence;
   managementIp?: string;
   site?: Event['site'];
+  siteEvidence?: 'explicit' | 'inherited';
 }
 
 export interface JobCandidate {
@@ -142,6 +143,11 @@ export interface TopologyNode {
   stateSource: string;
   state: HealthLevel;
   placeholder: boolean;
+  resolutionStatus?: 'resolved' | 'unresolved' | 'ambiguous' | 'out-of-scope' | 'physical-only' | 'logical-signal' | 'logical-group';
+  resolutionReason?: string;
+  resolutionEvidence?: string[];
+  eventSite?: Event['site'];
+  deviceSiteEvidence?: 'explicit' | 'inherited' | 'inferred' | 'none';
   position?: { x: number; y: number };
 }
 

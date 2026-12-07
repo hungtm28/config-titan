@@ -1,5 +1,18 @@
 # Nhật ký thay đổi và baseline
 
+## Phase 6D.1b — Deterministic Resolver Enhancement (Accepted)
+
+- Cross-site HCM Transcoder Backup chỉ được resolve khi suffix/address verified, branch/column là Backup và có đúng một candidate; chỉ override inherited Event Site, không override explicit Device Site conflict.
+- KUMO nhận diện từ raw role/source column thành PhysicalOnly. Nimble logical source thành LogicalSignal. NEA generic thành LogicalGroup với candidate/verified physical IDs tách biệt; không sinh physical link/state.
+- Resolution Summary tách physical rate, classification coverage, category, evidence và unresolved role/reason. Chuẩn bị NEA channel discovery/association interfaces; không triển khai API connector hoặc polling.
+
+## Phase 6D.1 — Device Inventory & Resolver (Accepted)
+
+- Thêm Device Inventory server module, local JSON loader ngoài `public`, schema validation, unique ID/address checks và HN/HCM active-scope model.
+- Thêm pure resolver cho exact management IP, contextual suffix, explicit alias, ambiguous/unresolved/out-of-scope/physical-only; topology dùng inventory để gắn canonical physical identity nhưng giữ allocation gốc khi chưa resolve.
+- Thêm `/device-inventory` read-only UI, search/filter/detail, synthetic mode được gắn nhãn rõ và không giả connectivity/software state.
+- Chuẩn bị provider capability contracts cho TITAN Live/PILOT/NEA; TITAN Edge Direct và Grafana Temperature deferred. Không gọi API thiết bị thật.
+
 ## Phase 6C.3b — Auto Sync, Rolling Cache & HN First
 
 - App Version nâng lên `v0.6.0`; JSON Template Standard giữ V13.

@@ -33,6 +33,7 @@ export const moduleVisibility = {
   atemeEditor: false,
   checklist: true,
   liveEventTopology: true,
+  deviceInventory: true,
 } as const;
 
 export type ModuleVisibilityKey = keyof typeof moduleVisibility;
@@ -131,13 +132,22 @@ const liveEventTopologyItem: NavigationItem = {
   visibilityKey: 'liveEventTopology',
 };
 
+const deviceInventoryItem: NavigationItem = {
+  label: 'Device Inventory',
+  href: '/device-inventory',
+  kind: 'route',
+  icon: HardDrive,
+  description: 'Resolve Checklist allocations against the internal physical device inventory.',
+  showOnDashboard: true,
+  visibilityKey: 'deviceInventory',
+};
+
 const plannedItems: NavigationItem[] = [
   { label: 'Debug Package Analyzer', kind: 'planned', icon: FileSearch },
   { label: 'Log Analyzer', kind: 'planned', icon: Activity },
   { label: 'MPEG-TS Inspector', kind: 'planned', icon: Film },
   { label: 'Manifest Inspector', kind: 'planned', icon: FileCode2 },
   { label: 'IP & Multicast Manager', kind: 'planned', icon: Network },
-  { label: 'Device Inventory', kind: 'planned', icon: HardDrive },
   { label: 'Dual Site Auditor', kind: 'planned', icon: Radio },
   { label: 'Signal Flow Mapper', kind: 'planned', icon: Workflow },
   { label: 'SOP Manager', kind: 'planned', icon: ListChecks },
@@ -175,7 +185,7 @@ export const moduleNavigationSections: NavigationSection[] = [
   },
   {
     title: 'Infrastructure',
-    items: plannedItems.slice(5, 9),
+    items: [deviceInventoryItem, ...plannedItems.slice(5, 8)],
   },
   {
     title: 'Operations',
@@ -188,7 +198,7 @@ export const moduleNavigationSections: NavigationSection[] = [
         icon: ListChecks,
         visibilityKey: 'checklist',
       },
-      ...plannedItems.slice(9),
+      ...plannedItems.slice(8),
     ],
   },
   {

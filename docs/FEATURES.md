@@ -17,6 +17,7 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 | Editor cũ `/ateme` — Hidden/Inactive | `/ateme`, `src/app/ateme/` | Legacy editor, route và logic được giữ nguyên nhưng không có entry điều hướng. |
 | Checklist | `src/lib/navigation.ts` | Mở spreadsheet hiện hữu trong tab mới; nội dung tạo checklist không nằm trong ứng dụng; hiện vẫn hiển thị. |
 | Live Event Topology — HN First | `/topology`, `src/modules/live-event-topology/` | Monitoring Wall/Event List/Editor/rotation mặc định chỉ hiển thị Event Site HN. Device Site HCM vẫn được giữ trong topology khi Checklist phân bổ thiết bị backup cho Event HN. KUMO chỉ là topology node vật lý, không có trạng thái Connected/Normal thật. |
+| Device Inventory — Phase 6D.1 | `/device-inventory`, `src/modules/device-inventory/` | Read-only physical device inventory trên internal server, schema/duplicate validation, HN First resolver và detail/search/filter. Local real inventory nằm ngoài repository/public; không có connector thực tế hoặc monitoring giả. |
 | App Shell / Navigation | `src/components/app-shell.tsx`, `src/components/app-sidebar.tsx`, `src/components/app-header.tsx`, `src/lib/navigation.ts` | Sidebar theo nhóm, active route, collapse/tooltip, header theo ngữ cảnh, responsive navigation; visibility được lọc tập trung; Coming Soon chỉ dành cho planned modules. |
 | Theme | `src/components/theme-provider.tsx`, `src/app/globals.css`, `/settings` | Hỗ trợ Dark/Light/System, Dark mặc định, lưu lựa chọn bằng cookie và đồng bộ System với OS. |
 | Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.6.0 lấy từ package metadata; release name là Configuration Intelligence; Template Standard V13 là metadata riêng. |
@@ -31,6 +32,22 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 - Snapshot chỉ nằm trong RAM. UI hiển thị Last Attempt, Last Success, Next Sync, Error, Stale/No Data và số Event. Restart làm mất RAM snapshot và kích hoạt resync.
 - Rolling cache dùng operational day `Asia/Ho_Chi_Minh`, cutoff 05:00; giữ ngày hiện tại, hai operational days trước và future. Event active được giữ qua retention.
 - Viewer xem status; Operator sync manual; Admin đổi source configuration. Local XLSX vẫn là fallback thủ công và không được scheduler server đọc từ trình duyệt.
+
+## Device Inventory & Resolver — Phase 6D.1
+
+- Inventory 51 physical signal devices được mô hình hóa theo HN 28 và HCM shared 23. PILOT là provider, KUMO chỉ physical topology; không tính vào 51.
+- Exact address, contextual suffix và explicit alias là các phương thức duy nhất được resolver dùng. Không fuzzy-match, không suy subnet/control IP từ multicast hoặc suffix.
+- Resolver trả Resolved, Unresolved, Ambiguous, OutOfScope, PhysicalOnly. Nếu không resolve, topology giữ label/evidence allocation gốc.
+- UI phân biệt Inventory Not Configured và synthetic mode. Software version/model/hostname/capability chưa xác minh là Unknown, discovery không tự thành Normal/Connected.
+- HCM Gateway/NEA pair continuous, HCM Transcoder event-driven; chỉ là policy metadata, chưa triển khai polling.
+- Cấu hình local và JSON shape: [DEVICE_INVENTORY_SETUP.md](DEVICE_INVENTORY_SETUP.md).
+
+## Resolver Enhancement — Phase 6D.1b
+
+- Cross-site Transcoder Backup resolution dùng unique HCM address/suffix và Backup source evidence; explicit contradictory Device Site không bị override.
+- KUMO, Nimble và generic NEA được phân loại riêng thành PhysicalOnly, LogicalSignal và LogicalGroup; không trở thành connected/normal.
+- NEA LogicalGroup giữ candidate devices và verified physical associations tách biệt, hỗ trợ Pending Discovery/Missing Channel Identity; không sinh physical NEA link khi chưa xác minh.
+- Inventory Summary có Physical Resolution Rate, Classification Coverage và filter Unresolved theo role/reason.
 
 ## Module visibility
 

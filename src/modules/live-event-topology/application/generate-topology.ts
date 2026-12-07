@@ -1,5 +1,7 @@
 import type { DeviceRole, Event, GeneratedTopology, TopologyNode, TopologyTemplate } from '../domain/models';
 import { topologyTemplates } from '../domain/template-rules';
+import { resolveDeviceCandidate } from '../../device-inventory/application/resolver';
+import type { DeviceInventoryEntry } from '../../device-inventory/domain/models';
 
 export const roleSequence: DeviceRole[] = ['signal-source', 'contribution', 'decoder', 'processor', 'encoder', 'transcoder', 'origin', 'distribution', 'unknown'];
 
@@ -20,13 +22,16 @@ function digest(value: string) {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-export function generateTopology(event: Event, generatedAt: string): GeneratedTopology {
+export function generateTopology(event: Event, generatedAt: string, inventory: readonly DeviceInventoryEntry[] = []): GeneratedTopology {
   const template = selectTopologyTemplate(event);
   const allocations = event.allocations.filter((allocation) =>
     allocation.deviceCandidates.length > 0 && allocation.role !== 'unknown',
   );
   const nodes: TopologyNode[] = allocations.flatMap((allocation) =>
     allocation.deviceCandidates.map((candidate) => {
+      const resolution = inventory.length > 0
+        ? resolveDeviceCandidate(event, allocation, candidate, inventory)
+        : undefined;
       const stableIdentity = nodeIdentity(event.id, allocation.role, allocation.branch, candidate.site ?? event.site, candidate);
       const semanticKey = `${allocation.role}:${allocation.branch}:${stableIdentity}`;
       return {
@@ -35,7 +40,7 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
         semanticKey,
         role: allocation.role,
         kind: allocation.kind,
-        label: candidate.name,
+        label: resolution?.device?.displayName ?? candidate.name,
         signalReference: allocation.kind === 'signal-source' ? candidate.name : undefined,
         protocol: allocation.kind === 'signal-source'
           ? /srt/i.test(candidate.name)
@@ -46,9 +51,9 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
           : undefined,
         port: allocation.kind === 'signal-source' ? Number(candidate.name.match(/:(\d+)(?:\D|$)/)?.[1]) || undefined : undefined,
         vlan: allocation.kind === 'signal-source' ? candidate.name.startsWith('9.') ? 62 : candidate.name.startsWith('10.') ? 50 : undefined : undefined,
-        deviceId: candidate.deviceId,
-        managementIp: candidate.managementIp,
-        site: candidate.site ?? event.site,
+        deviceId: resolution?.device?.id ?? candidate.deviceId,
+        managementIp: resolution?.device?.managementAddress ?? candidate.managementIp,
+        site: resolution?.device?.site ?? candidate.site ?? event.site,
         jobId: allocation.jobCandidates[0]?.name,
         jobIds: allocation.jobCandidates.length > 0
           ? allocation.jobCandidates.map((job) => job.name)
@@ -56,11 +61,16 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
         branch: allocation.branch,
         origin: 'generated',
         evidence: allocation.sourceCoordinate,
-        connectionConfidence: 'inferred',
+        connectionConfidence: resolution?.status === 'resolved' ? 'verified' : 'inferred',
         verificationState: 'unverified',
         stateSource: 'none',
         state: 'unknown',
         placeholder: false,
+        resolutionStatus: resolution?.status,
+        resolutionReason: resolution?.reason,
+        resolutionEvidence: resolution?.evidence,
+        eventSite: event.site,
+        deviceSiteEvidence: resolution?.siteEvidence,
       };
     }),
   );
@@ -77,6 +87,7 @@ export function generateTopology(event: Event, generatedAt: string): GeneratedTo
     const toNodes = nodes.filter((node) => node.role === nextRole);
     const pairs = fromNodes.flatMap((from) => toNodes
       .filter((to) => {
+        if (from.resolutionStatus === 'logical-group' || to.resolutionStatus === 'logical-group') return false;
         const branchCompatible = from.branch === 'unknown' || to.branch === 'unknown' || from.branch === to.branch;
         if (!branchCompatible || from.site !== to.site) return false;
         if (jobsOverlap(from, to) || hasReferenceEvidence(from, to)) return true;

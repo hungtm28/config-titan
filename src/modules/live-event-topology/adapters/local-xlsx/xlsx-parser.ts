@@ -301,6 +301,7 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
                 deviceId: `${site}:${ip}`,
                 managementIp: ip,
                 site,
+                siteEvidence: 'inherited',
                 branch: column.branch,
                 confidence: 'verified',
               }],
@@ -396,6 +397,7 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
             branch,
             confidence: valueRole || signal || text === label ? 'inferred' : 'unknown',
             site: /\bGW\s*64\b/i.test(text) || /HCM/i.test(`${column.header} ${text}`) ? 'HCM' : undefined,
+            siteEvidence: /\bGW\s*64\b/i.test(text) || /HCM/i.test(`${column.header} ${text}`) ? 'explicit' : 'inherited',
           }],
           jobCandidates: isJob || role === 'origin' && /^(?:su-kien|event)/i.test(text)
             ? [{ name: text, confidence: 'inferred' }]

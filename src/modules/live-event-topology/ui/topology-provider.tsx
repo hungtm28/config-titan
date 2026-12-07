@@ -8,6 +8,7 @@ import { mergeTopologyOverride, normalizeTopologyOverride } from '../application
 import { migrateLifecycle } from '../application/lifecycle-migration';
 import { visibleEventsForSite } from '../application/event-site';
 import { monitoringDeviceIds } from '../application/monitoring-inventory';
+import type { DeviceInventoryEntry } from '../../device-inventory/domain/models';
 import type { Alarm, DeviceState, Event, GeneratedTopology, EventHealth, TopologyOverrideDelta } from '../domain/models';
 
 export type SimulationScenario =
@@ -121,9 +122,10 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   const [scenario, setScenario] = useState<SimulationScenario>('normal');
   const [savedTopologies, setSavedTopologies] = useState<Record<string, TopologyOverrideDelta | GeneratedTopology>>({});
   const [lifecycleOverrides, setLifecycleOverrides] = useState<Record<string, EventLifecycleOverride>>({});
+  const [inventory, setInventory] = useState<DeviceInventoryEntry[]>([]);
   const generatedTopologies = useMemo(
     () => visibleEventsForSite(events).map((event) => {
-      const topology = generateTopology(event, new Date(0).toISOString());
+      const topology = generateTopology(event, new Date(0).toISOString(), inventory);
       return lifecycleOverrides[event.id]?.status === 'ended'
         ? {
             ...topology,
@@ -132,7 +134,7 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
           }
         : topology;
     }),
-    [events, lifecycleOverrides],
+    [events, inventory, lifecycleOverrides],
   );
   const topologies = useMemo(
     () => generatedTopologies.map((topology) => {
@@ -161,6 +163,19 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
     );
     return evaluateAlarms(monitored, scenarioStates(monitored, scenario, now), [], now);
   }, [events, monitoringDate, topologies, scenario, lifecycleOverrides]);
+
+  useEffect(() => {
+    let active = true;
+    void fetch('/api/topology/inventory')
+      .then((response) => response.ok ? response.json() as Promise<{ configured: boolean; devices?: DeviceInventoryEntry[] }> : undefined)
+      .then((result) => {
+        if (active && result?.configured) setInventory(result.devices ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const stored = window.localStorage.getItem('headend-studio:topology:overrides:v2')

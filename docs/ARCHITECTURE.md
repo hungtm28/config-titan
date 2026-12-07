@@ -322,3 +322,20 @@ Checklist thực tế và editor cũ chưa được xác minh: Google Drive yêu
 - Rolling cache tính operational day theo `Asia/Ho_Chi_Minh` và cutoff 05:00; giữ current day, hai ngày trước, future và active exception.
 - Workspace giữ nguyên parser snapshot nhiều site, nhưng `visibleEventsForSite()` đặt Event Site mặc định HN cho Monitoring Wall, list, editor và rotation/counters. Device Site không dùng bộ lọc Event Site, nên cross-site backups của Event HN còn trong topology.
 - Session HttpOnly giữ Viewer/Operator/Admin. Chỉ Admin đổi source config; Operator sync; Viewer đọc status. Connector vẫn read-only.
+
+### Phase 6D.1 - Device Inventory & Resolver
+
+- `src/modules/device-inventory/` tách domain schema, synthetic adapter, local server loader, resolver và provider capability boundary.
+- Local inventory chỉ được `inventory-loader.ts` đọc từ absolute server path ngoài repository/public. Client không gửi path, credential hay raw config; endpoint yêu cầu Viewer+.
+- Resolver phân biệt Device Site/Event Site và chỉ nhận exact management address, contextual suffix trong site/block hoặc explicit alias. Không fuzzy-match, không dùng multicast để suy control IP.
+- `GeneratedTopology` nhận inventory tùy chọn để gắn canonical device ID/address/display identity. Kết quả unresolved/ambiguous giữ allocation gốc cùng reason.
+- Monitoring provider interfaces chỉ khai báo capability; TITAN Live/PILOT/NEA broker/DVR là `prepared`, TITAN Edge Direct và Grafana Temperature là `deferred`. Không có HTTP connector trong phase này.
+- HCM Decoder/Encoder nằm ngoài active inventory. KUMO là physical-only, không thuộc monitoring inventory.
+
+### Phase 6D.1b - Deterministic classification
+
+- Resolver phân biệt `siteEvidence=explicit|inherited`. R1 chỉ override inherited Event Site cho Backup Transcoder có unique verified HCM address/suffix; explicit conflict giữ Unresolved.
+- KUMO được phân loại bằng raw role/source column/candidate thành `physical-only`; Nimble/logical source thành `logical-signal`.
+- NEA generic không được ép thành physical device. `LogicalDeviceGroup` giữ channel identity/evidence, candidate physical IDs và verified physical IDs riêng; association state `PendingDiscovery|MissingChannelIdentity|Resolved|Ambiguous|NotFound`.
+- Physical Resolution Rate chỉ chia trên eligible physical allocations. Classification Coverage tính category đã nhận diện; LogicalGroup không được cộng vào Resolved.
+- `NeaChannelProvider` là interface chuẩn bị cho discovery/multi-device association; chưa có implementation HTTP/polling.

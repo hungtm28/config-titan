@@ -276,12 +276,21 @@ export default function TopologyMonitoringPage() {
                 <>
                   <div><span className="text-muted-foreground">{selectedNodeData ? 'Thiết bị' : 'Liên kết'}</span><p className="mt-1 font-semibold">{selectedNodeData?.label ?? `${selectedEdgeData?.from} → ${selectedEdgeData?.to}`}</p></div>
                   <div className="grid grid-cols-2 gap-2">
-                    <p>Site<br /><b>{selectedEvent?.site}</b></p>
+                    <p>Device Site<br /><b>{selectedNodeData?.site ?? selectedEvent?.site ?? 'Unknown'}</b></p>
                     <p>Vai trò<br /><b>{selectedNodeData?.role ?? 'Link'}</b></p>
                     <p>Branch<br /><b>{selectedNodeData?.branch ?? 'Planning'}</b></p>
                     <p>Job<br /><b>{selectedNodeData?.jobIds?.join(' · ') ?? selectedNodeData?.jobId ?? 'Unknown'}</b></p>
                     <p>Management IP<br /><b className="font-mono">{selectedNodeData?.managementIp ?? 'Unknown'}</b></p>
                   </div>
+                  {selectedNodeData && (
+                    <div className="rounded border bg-background/40 p-3">
+                      <p>Inventory Resolution<br /><b>{selectedNodeData.resolutionStatus ?? 'Not Configured'}</b></p>
+                      <p className="mt-1 text-muted-foreground">{selectedNodeData.resolutionReason ?? 'Inventory was not configured for this snapshot.'}</p>
+                      <p className="mt-1 text-muted-foreground">Event Site: {selectedNodeData.eventSite ?? selectedEvent?.site ?? 'Unknown'} · Device Site evidence: {selectedNodeData.deviceSiteEvidence ?? 'none'}</p>
+                      {selectedNodeData.resolutionEvidence?.length ? <p className="mt-1 font-mono text-[10px]">{selectedNodeData.resolutionEvidence.join(' · ')}</p> : null}
+                      {selectedNodeData.resolutionStatus === 'logical-group' && <p className="mt-1 text-amber-500">Pending Discovery · not a verified physical association</p>}
+                    </div>
+                  )}
                   {selectedNodeData?.kind === 'signal-source' && (
                     <div className="rounded border bg-background/40 p-3">
                       <p className="font-mono">{selectedNodeData.signalReference}</p>
