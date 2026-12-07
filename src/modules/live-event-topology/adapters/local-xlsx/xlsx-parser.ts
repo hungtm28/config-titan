@@ -55,7 +55,7 @@ function roleFromHeader(header: string): DeviceRole | undefined {
   if (/decoder|rx\s*studio|ns\s*\/\s*rx|ns2000|rx2000|ird/i.test(header)) return 'decoder';
   if (/encoder|titan\s*backup/i.test(header)) return 'encoder';
   if (/cabin|kumo|studio.cabin|địa chỉ nhận/i.test(header)) return 'processor';
-  if (/nealine|nealiv|origin/i.test(header)) return 'origin';
+  if (/nea[- /\s]*live?|nealine|nealiv|origin/i.test(header)) return 'origin';
   if (/source\s*(?:data|main|bk|aon|pon)?|input\s*raw|nimble|zixi|satellite|vệ tinh/i.test(header)) return 'signal-source';
   if (/gateway/i.test(header)) return 'contribution';
   if (/partner output|thiết bị chuyển/i.test(header)) return 'distribution';
@@ -331,9 +331,22 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
           continue;
         }
       }
-      if (/nealine|nealiv|origin/i.test(column.header)) {
-        const channels = fragments(rawColumnValue).filter((line) => !/^\d+(?:\.\d+){1,3}(?::\d+)?$/.test(line));
+      if (/nea[- /\s]*live?|nealine|nealiv|origin/i.test(column.header)) {
+        const fragmentsInCell = fragments(rawColumnValue);
+        const channels = fragmentsInCell.filter((line) => !/^\d+(?:\.\d+){1,3}(?::\d+)?$/.test(line));
         if (channels.length > 0) {
+          const physicalHosts = fragmentsInCell.flatMap((line) => {
+            const address = fullIpv4(line)?.split('.');
+            const suffix = address?.at(-1);
+            if (suffix !== '223' && suffix !== '224') return [];
+            return [{
+              name: suffix === '223' ? 'NEA-Live Main' : 'NEA-Live Slave',
+              deviceId: `nea-live:hcm:${suffix === '223' ? 'main' : 'slave'}`,
+              branch: suffix === '223' ? 'main' as const : 'backup' as const,
+              confidence: 'verified' as const,
+              site: 'HCM' as const,
+            }];
+          });
           allocations.push({
             id: '',
             eventId: '',
@@ -342,7 +355,9 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
             kind: 'device',
             branch: column.branch,
             sourceCoordinate: { ...coordinate, column: String(column.index + 1), columnName: column.header },
-            deviceCandidates: [{ name: 'NEA-Live', branch: column.branch, confidence: 'inferred' }],
+            deviceCandidates: physicalHosts.length > 0
+              ? physicalHosts
+              : [{ name: 'NEA-Live', branch: column.branch, confidence: 'inferred', site: /HCM/i.test(column.header) ? 'HCM' as const : undefined }],
             jobCandidates: channels.map((name) => ({ name, confidence: 'inferred' })),
             warnings: [],
           });
@@ -376,7 +391,12 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
           kind: column.kind,
           branch,
           sourceCoordinate: { ...coordinate, column: String(column.index + 1), columnName: column.header },
-          deviceCandidates: isJob ? [] : [{ name: signal?.reference ?? label, branch, confidence: valueRole || signal || text === label ? 'inferred' : 'unknown' }],
+          deviceCandidates: isJob ? [] : [{
+            name: signal?.reference ?? label,
+            branch,
+            confidence: valueRole || signal || text === label ? 'inferred' : 'unknown',
+            site: /\bGW\s*64\b/i.test(text) || /HCM/i.test(`${column.header} ${text}`) ? 'HCM' : undefined,
+          }],
           jobCandidates: isJob || role === 'origin' && /^(?:su-kien|event)/i.test(text)
             ? [{ name: text, confidence: 'inferred' }]
             : [],

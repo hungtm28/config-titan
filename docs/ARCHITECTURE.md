@@ -313,3 +313,12 @@ Checklist thực tế và editor cũ chưa được xác minh: Google Drive yêu
 - Delete là soft delete và có restore trong Settings, kể cả khi Event chưa được load lại sau reload.
 - Transcoder cell được nhóm theo physical TITAN ID. Một TITAN node giữ danh sách H264/H265/A/B Jobs; NEA-Live node giữ nhiều Channel.
 - Job continuation line không tạo thiết bị mới; không tạo node từ operation note như `Main: OK` hoặc `(BK): OK`.
+
+### Phase 6C.3b - Server sync và HN First
+
+- `src/instrumentation.ts` khởi động `DriveSyncManager` trong Node runtime. Timer độc lập browser và dùng metadata check mặc định 5 phút.
+- `DriveSyncManager` cung cấp single-flight, timeout, exponential backoff, stale/no-data state và một in-memory rolling cache. Không có SQLite, database hay raw-workbook persistence.
+- `GoogleDriveEventProvider` tiếp tục là metadata-first boundary; parser chỉ được gọi sau change detection. Kết quả được reconcile theo identity rồi retention tại application layer.
+- Rolling cache tính operational day theo `Asia/Ho_Chi_Minh` và cutoff 05:00; giữ current day, hai ngày trước, future và active exception.
+- Workspace giữ nguyên parser snapshot nhiều site, nhưng `visibleEventsForSite()` đặt Event Site mặc định HN cho Monitoring Wall, list, editor và rotation/counters. Device Site không dùng bộ lọc Event Site, nên cross-site backups của Event HN còn trong topology.
+- Session HttpOnly giữ Viewer/Operator/Admin. Chỉ Admin đổi source config; Operator sync; Viewer đọc status. Connector vẫn read-only.

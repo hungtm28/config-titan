@@ -219,6 +219,26 @@ Synthetic `Business:` tests bao phủ root object/array, đa Job, Job thứ hai 
 | UI-07 | Configurator generate/export, Compare nested diff, Audit CSV, Ateme editor export | So sánh nghiệp vụ/output với Golden Master và hành vi trước Phase 3; UI restyling không đổi kết quả. |
 | UI-08 | Template Library search/filter/sort/details | Hiển thị đủ metadata catalog; Disabled/Invalid vẫn xem được nhưng không xuất hiện trong selector dùng template; UI không ghi localStorage/source/API. |
 
+## Phase 6C.3b — Auto Sync, Rolling Cache & HN First
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| SYNC-01 | Metadata Drive không đổi | Không download và không parse lại XLSX; last-known-good snapshot được giữ. |
+| SYNC-02 | Metadata Drive đổi | Download/parse một lần, reconcile theo Event identity và thay source version. |
+| SYNC-03 | Manual sync trùng scheduled sync | Một operation thực tế; caller thứ hai nhận cùng in-flight promise. |
+| SYNC-04 | Sync timeout/Drive lỗi sau khi từng thành công | Status Stale; snapshot tốt còn trong RAM và có Error/Next Sync. |
+| SYNC-05 | Restart rồi Drive lỗi trước sync thành công | Snapshot RAM rỗng; UI hiển thị No Data, không dùng dữ liệu giả. |
+| RET-01 | 05:00 Việt Nam | Operational day chuyển đúng tại cutoff; `checklistDate` nguồn không đổi. |
+| RET-02 | Event trong current day, 2 ngày trước, future | Được giữ; ngày cũ hơn retention bị loại. |
+| RET-03 | Event active vượt retention | Được giữ qua active exception. |
+| REC-01 | Sync đổi ID nhưng giữ identity | Reconcile một Event, giữ legacy ID để lifecycle/manual override vẫn áp dụng. |
+| HN-01 | Workbook có Event HN và HCM | Chỉ HN xuất hiện trên Wall, list, editor selector, rotation và counters. |
+| HN-02 | Event HN dùng backup device Site HCM | Backup node còn trong topology; không bị lọc bởi Event Site. |
+| HN-03 | KUMO allocation | KUMO là physical topology node; không có monitoring Connected/Normal giả. |
+| AUTH-01 | Viewer gọi Sync hoặc user không đăng nhập đổi source | Backend trả unauthorized; không mutate scheduler config/snapshot. |
+
+Automated `Business:` coverage mới nằm trong `drive-sync-phase6c3b.test.mjs`; các provider/role tests hiện có tiếp tục kiểm tra unchanged metadata, metadata validation và role boundary.
+
 ## Template Catalog Management — Phase 4A.2
 
 | ID | Kịch bản | Kết quả mong đợi |

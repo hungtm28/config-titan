@@ -4,6 +4,7 @@
 
 ## Trạng thái hiện tại
 
+- **App Version v0.6.0:** Phase 6C.3b Auto Sync, Rolling Cache và HN First đã triển khai; JSON Template Standard vẫn V13.
 - **Release candidate v0.5.0 — Configuration Intelligence:** chủ dự án nghiệm thu Phase 5A/5B và phê duyệt phát hành trực tiếp; trạng thái Production Deployment cần xác nhận trên Vercel. JSON Template Standard V13 không đổi.
 - **Release v0.4.0 — Configuration Intelligence:** hoàn tất Phase 4; release scope giữ Compare mặc định Full JSON Structural, Audit extraction-only và các module Hidden/Inactive.
 - **Phase 3 – UI Foundation: hoàn tất.** App Shell, sidebar/navigation registry, dashboard, Dark/Light/System, Settings/About và đồng bộ trình bày các route hiện có đã được đưa vào; App Version là v0.3.0.
@@ -127,6 +128,12 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 
 **Gate:** deterministic generation, dedupe, archive, conflict và reset tests đạt.
 
+### Phase 6C.3b - Auto Sync, Rolling Cache & HN First (đã triển khai)
+
+- Server scheduler, metadata-only poll, manual sync, single-flight, timeout/backoff, stale và rolling RAM cache.
+- HN Event-first UI; Event HCM được giữ trong source snapshot và chỉ tạm ẩn; cross-site backup device allocation được bảo toàn.
+- Chưa triển khai Google Login, device connector, inventory, anomaly detection hoặc lệnh thiết bị.
+
 ### Phase 6D - Monitoring Wall & Editor
 
 - Monitor/Edit Mode, topology interactions, Inspector, Simulation Mode, Alarm Engine và Event Rotation.
@@ -134,6 +141,13 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 - Không ping, probe UDP hoặc gọi API thiết bị thật.
 
 **Gate:** desktop/TV browser acceptance, performance budget và accessibility review.
+
+### Phase 6D.2 - Shared Internal Workspace State (technical debt)
+
+- Di chuyển canonical workspace state lên internal server để nhiều client đọc cùng snapshot nhất quán.
+- Đồng bộ Event lifecycle, End/Restore/Delete và manual topology overrides giữa các client; không để local browser storage là nguồn chuẩn duy nhất.
+- Persist canonical Drive source configuration theo tháng khi Admin đổi Checklist; cấu hình không chứa credential hoặc raw workbook.
+- Không database. State chỉ giữ JSON metadata/config/lifecycle/overrides tối thiểu trong RAM/process storage nội bộ và duy trì retention 2 operational days theo policy Phase 6C.3b.
 
 ### Phase 6E - Read-only Google source integration
 
@@ -149,6 +163,10 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 - Thêm `LiveDeviceApiProvider` và `FutureSignalProbeProvider`; phân biệt device/job/signal scope.
 
 **Gate:** staging acceptance, rollback, audit và runbook.
+
+## Sau Phase 6C.3b
+
+Thứ tự kế tiếp dự kiến: Device Inventory 51 thiết bị, Monitoring Framework, TITAN Live Connector, PILOT Manager Connector, NEA-Live/NEA-DVR Connector, End-to-End Monitoring, Anomaly Detection, Google Login & User Management, Production Release. TITAN Edge Direct API và Grafana Temperature được deferred, không block MVP.
 
 ## Giai đoạn liên tục — quản trị chất lượng
 

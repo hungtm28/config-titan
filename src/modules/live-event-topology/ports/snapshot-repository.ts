@@ -10,4 +10,6 @@ export interface ChecklistSnapshotRecord {
 export interface SnapshotRepository {
   get(fileId: string): Promise<ChecklistSnapshotRecord | undefined>;
   put(fileId: string, record: ChecklistSnapshotRecord): Promise<void>;
+  delete?(fileId: string): Promise<void>;
+  clearExpired?(fileId: string, validVersions: ReadonlySet<string>): Promise<void>;
 }

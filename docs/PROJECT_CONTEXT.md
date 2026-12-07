@@ -2,7 +2,7 @@
 
 ## Mục đích và phạm vi khảo sát
 
-Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. Source release candidate là **v0.5.0 — Configuration Intelligence**. Các module hiển thị gồm Dashboard, TITAN Configurator, Batch Configuration, Compare JSON, Audit Profile, Checklist, Settings và About. Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi điều hướng nhưng routes và source vẫn được giữ; JSON Template Standard vẫn là V13.
+Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. App Version phát triển hiện tại là **v0.6.0 — Configuration Intelligence**. Các module hiển thị gồm Dashboard, TITAN Configurator, Batch Configuration, Compare JSON, Audit Profile, Checklist, Live Event Topology, Settings và About. Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi điều hướng nhưng routes và source vẫn được giữ; JSON Template Standard vẫn là V13.
 
 Tài liệu này được lập từ source, cấu hình, danh mục template và lịch sử Git sẵn có tại thời điểm khảo sát. Không thực hiện thay đổi source nghiệp vụ, JSON template, mapping hay dependencies. Nội dung không sao chép địa chỉ mạng, VLAN, URL vận hành hoặc credential.
 
@@ -63,7 +63,7 @@ Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `
 7. Template Library đọc metadata `entries` từ runtime index để tìm kiếm, lọc, sắp xếp và xem chi tiết; không có khả năng ghi catalog/template.
 8. Standard Profile Library đọc cùng catalog, fetch template tại browser, trích xuất whitelisted snapshot đa Job/Track/Variant và lưu vào IndexedDB của browser hiện tại. Không lưu nguyên template, gửi file/snapshot lên dịch vụ ngoài hoặc ghi catalog chính thức.
 
-Không thấy database, API nghiệp vụ riêng, đăng nhập/ủy quyền hoặc lưu lịch sử cấu hình trong source hiện tại. Không nên giả định rằng file người dùng đưa lên đã được lưu ngoài trình duyệt/server action trong thời gian xử lý.
+Phần cấu hình Headend cũ vẫn không có database. Live Event Topology có API server nội bộ được bảo vệ bằng HttpOnly session Viewer/Operator/Admin riêng cho Drive status/sync; snapshot Drive chỉ nằm trong RAM. Không nên giả định rằng file người dùng đưa lên module cấu hình đã được lưu ngoài trình duyệt/server action trong thời gian xử lý.
 
 ## Dữ liệu cấu hình thiết bị, codec, IP và PID
 
@@ -85,6 +85,7 @@ Không thấy database, API nghiệp vụ riêng, đăng nhập/ủy quyền ho�
 - `/ateme`, Template Library và Standard Profile Library là Hidden/Inactive khỏi điều hướng; route và logic được giữ. Catalog discovery/settings/revision tracking, extraction/repository/IndexedDB và Ateme legacy editor không bị xóa.
 - Standard Profile snapshots có thể được quản lý cục bộ nếu module được bật lại; content hash/revision dùng drift state, snapshot không tự ghi đè và Missing/Unknown không bị suy diễn.
 - Checklist tiếp tục mở spreadsheet hiện hữu ở tab mới.
+- Live Event Topology dùng server-side Google Drive metadata polling, in-memory rolling cache và HN First Event filtering; không gọi thiết bị thật.
 
 JSON Template Standard V13 là nhãn metadata theo quy ước dự án; không được suy ra từ field API của từng thiết bị. Version ứng dụng được lấy từ `package.json`.
 

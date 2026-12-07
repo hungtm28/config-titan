@@ -1,5 +1,14 @@
 # Nhật ký thay đổi và baseline
 
+## Phase 6C.3b — Auto Sync, Rolling Cache & HN First
+
+- App Version nâng lên `v0.6.0`; JSON Template Standard giữ V13.
+- `DriveSyncManager` chạy theo scheduler server process qua Next instrumentation, mặc định 5 phút và không phụ thuộc tab browser. Metadata được kiểm tra trước; download/parse XLSX chỉ chạy khi source version đổi. Sync dùng single-flight, timeout, exponential backoff, status Last Attempt/Success/Next Sync/Error/Stale/No Data và không lưu raw workbook.
+- Snapshot rolling giữ operational day hiện tại, hai ngày vận hành trước đó và mọi Event tương lai; Event active được giữ bằng exception set. Tính operational day dùng `Asia/Ho_Chi_Minh`, cutoff cấu hình mặc định 05:00. Reconcile theo identity loại trùng Event và giữ legacy identity để lifecycle/override tiếp tục áp dụng.
+- Khi restart, snapshot RAM mất và scheduler tự sync lại; Drive lỗi không snapshot hiển thị No Data. Nếu đã có last-known-good snapshot, lỗi kế tiếp hiển thị Stale và giữ Event hợp lệ trong RAM.
+- Monitoring Wall, Event List, Editor Event selector và rotation chỉ hiển thị Event Site HN mặc định. Dữ liệu Event HCM vẫn được parser/source giữ lại; allocation thiết bị HCM của Event HN, gồm các backup cross-site được Checklist cấp, không bị lọc. KUMO tiếp tục chỉ là physical topology node, không phải provider monitoring.
+- Giữ HttpOnly internal session và role Viewer/Operator/Admin; chỉ Admin được đổi cấu hình Drive source. Không thay đổi Configurator, Batch, Compare, Audit, template V13, Golden Master, IP Mapping, device API, Google Login hoặc production deployment.
+
 ## Release candidate v0.5.0 — Configuration Intelligence
 
 - Chủ dự án nghiệm thu Phase 5A/5B và phê duyệt phát hành trực tiếp. App Version tăng lên v0.5.0; JSON Template Standard giữ V13.

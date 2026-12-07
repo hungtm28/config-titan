@@ -9,6 +9,7 @@ import { TopologyFlow } from '@/modules/live-event-topology/ui/topology-flow';
 import { useTopologyWorkspace } from '@/modules/live-event-topology/ui/topology-provider';
 import { rememberTopologyPath } from '@/modules/live-event-topology/ui/topology-navigation';
 import { operationalDateAt } from '@/modules/live-event-topology/application/operational-date';
+import { visibleEventsForSite } from '@/modules/live-event-topology/application/event-site';
 import { eventNeedsConfirmation, isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '@/modules/live-event-topology/application/monitoring-state';
 
 export default function TopologyMonitoringPage() {
@@ -20,7 +21,8 @@ export default function TopologyMonitoringPage() {
   const [mappingOpen, setMappingOpen] = useState(false);
   const [showPastDays, setShowPastDays] = useState(false);
   const [operationalClock, setOperationalClock] = useState(() => Date.now());
-  const dayEvents = useMemo(() => events.filter((event) => event.checklistDate === monitoringDate), [events, monitoringDate]);
+  const siteEvents = useMemo(() => visibleEventsForSite(events), [events]);
+  const dayEvents = useMemo(() => siteEvents.filter((event) => event.checklistDate === monitoringDate), [siteEvents, monitoringDate]);
   const dayTopologies = useMemo(() => topologies.filter((topology) => dayEvents.some((event) => event.id === topology.eventId)), [dayEvents, topologies]);
   const selectedTopology = dayTopologies.find((item) => item.eventId === selectedEventId) ?? dayTopologies[0];
   const selectedEvent = dayEvents.find((item) => item.id === selectedTopology?.eventId);
@@ -30,7 +32,7 @@ export default function TopologyMonitoringPage() {
   const monitoredEvents = useMemo(() => visibleEvents.filter((event) => lifecycleOverrides[event.id]?.status !== 'ended'), [visibleEvents, lifecycleOverrides]);
   const endedEvents = useMemo(() => visibleEvents.filter((event) => lifecycleOverrides[event.id]?.status === 'ended'), [visibleEvents, lifecycleOverrides]);
   const sortedEvents = useMemo(() => sortMonitoredEvents(monitoredEvents, health), [monitoredEvents, health]);
-  const checklistDates = useMemo(() => [...new Set(events.map((event) => event.checklistDate))].sort(), [events]);
+  const checklistDates = useMemo(() => [...new Set(siteEvents.map((event) => event.checklistDate))].sort(), [siteEvents]);
   const nowInVietnam = new Date(operationalClock);
   const vietnamParts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -40,17 +42,17 @@ export default function TopologyMonitoringPage() {
   const currentTime = `${vietnamParts.find((part) => part.type === 'hour')?.value}:${vietnamParts.find((part) => part.type === 'minute')?.value}`;
   const operationalToday = operationalDateAt(today, currentTime, operationalCutoff);
   const now = operationalClock;
-  const hasActiveOnDate = (date: string) => isChecklistDateActive(events, date, lifecycleOverrides, now);
+  const hasActiveOnDate = (date: string) => isChecklistDateActive(siteEvents, date, lifecycleOverrides, now);
   const activeDates = checklistDates.filter((date) => date >= operationalToday || hasActiveOnDate(date));
   const pastDates = checklistDates.filter((date) => date < operationalToday && !hasActiveOnDate(date));
   const selectMonitoringDate = (date: string) => {
-    const eligible = events.find((event) =>
+    const eligible = visibleEvents.find((event) =>
       event.checklistDate === date
       && lifecycleOverrides[event.id]?.status !== 'deleted',
     );
     setMonitoringDate(date);
     setSelectedNode(undefined);
-    setPinnedId(validatePinnedEvent(events, pinnedId, date));
+    setPinnedId(validatePinnedEvent(visibleEvents, pinnedId, date));
     if (eligible) setSelectedEventId(eligible.id);
     setAutoSwitch(false);
   };
@@ -135,7 +137,7 @@ export default function TopologyMonitoringPage() {
             if (index >= 0 && index < checklistDates.length - 1) selectMonitoringDate(checklistDates[index + 1]);
           }} aria-label="Ngày tiếp theo"><ChevronRight className="size-4" /></Button>
           {activeDates.map((date) => {
-            const count = events.filter((event) => event.checklistDate === date).length;
+            const count = visibleEvents.filter((event) => event.checklistDate === date).length;
             const past = date < operationalToday && !hasActiveOnDate(date);
             return <button key={date} type="button" title={past ? 'Ngày đã qua' : date > operationalToday ? 'Ngày sắp tới' : 'Ngày đang vận hành'} onClick={() => selectMonitoringDate(date)} className={`shrink-0 rounded-md border px-3 py-1.5 text-xs ${monitoringDate === date ? 'border-primary bg-primary/15 text-primary' : past ? 'bg-muted/50 text-muted-foreground' : 'bg-background'}`}>
               <span className="font-medium">{date.slice(8, 10)}/{date.slice(5, 7)}</span>

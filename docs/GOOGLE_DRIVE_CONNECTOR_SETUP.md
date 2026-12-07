@@ -93,7 +93,12 @@ Sync Now chỉ lưu:
 - last successful sync;
 - modified time.
 
-Snapshot biến mất khi tiến trình restart. Phase 6C.3 mới bổ sung SnapshotRepository persistence, history/reconciliation và recovery dài hạn.
+Snapshot biến mất khi tiến trình restart. Phase 6C.3b dùng in-memory rolling cache, không thêm database hay disk persistence. Server tự resync sau restart:
+
+- chưa có snapshot và Drive lỗi: status `No Data`;
+- đã có snapshot tốt trong process và Drive lỗi: status `Stale`, giữ last-known-good snapshot.
+
+Retention chỉ giữ ngày vận hành hiện tại, hai operational days trước và Event tương lai; active Event được giữ ngoài retention. Operational day dùng `Asia/Ho_Chi_Minh`, cutoff 05:00.
 
 ## 7. Internal Windows Server
 
@@ -101,8 +106,10 @@ Architecture portable:
 
 - dùng biến môi trường/secret store của Windows Service;
 - Drive auth/client và repository interface không phụ thuộc Vercel;
-- thay in-memory repository bằng local database adapter ở Phase 6C.3;
-- scheduler/Windows Service ở Phase 6C.4.
+- scheduler nằm trong Node/Next process qua instrumentation; chạy service daemon ở Windows vẫn là concern triển khai;
+- `HEADEND_DRIVE_SYNC_INTERVAL_MS` mặc định `300000`, timeout mặc định `60000`, maximum backoff mặc định `1800000`;
+- `HEADEND_DRIVE_OPERATIONAL_CUTOFF` mặc định `05:00`;
+- không dùng SQLite hoặc database; không lưu raw workbook.
 
 Không chạy connector với dữ liệu vận hành thật trên Vercel cho đến khi security review được phê duyệt.
 
@@ -117,3 +124,11 @@ Cấu hình ba passphrase riêng:
 `HEADEND_INTERNAL_SESSION_SECRET` phải là random server secret dài, không đưa vào frontend. Login tạo HttpOnly, SameSite=Strict cookie có thời hạn 8 giờ. Không lưu access token trong LocalStorage.
 
 Passphrase phải được cung cấp qua kênh nội bộ ngoài Git/chat. Nếu session chưa cấu hình, Drive Test/Sync vẫn protected nhưng UI chỉ hiển thị yêu cầu xác thực.
+
+## 9. Auto Sync Phase 6C.3b
+
+Server kiểm tra Drive metadata theo interval cấu hình ngay khi process khởi động. Chỉ khi `md5Checksum` hoặc version/modified-time/size thay đổi mới download và parse XLSX. Scheduled và manual sync dùng chung single-flight lock. Nếu một lần đang chạy, request đồng thời nhận cùng operation đang thực thi.
+
+`HEADEND_DRIVE_DEFAULT_FILE_ID` là source startup tùy chọn và phải nằm trong allowlist. Nếu không cấu hình, scheduler chọn File ID đầu tiên trong allowlist cùng tháng/năm theo biến môi trường hoặc thời gian server. Chỉ Admin session được đổi file/month/year qua endpoint.
+
+UI `Status` không chứa credential hoặc File URL mới; snapshot trả về chỉ là Event/config/lifecycle metadata tối thiểu đã parse. Không chỉnh sửa/xóa Checklist trên Drive.

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TopologyFlow, topologyToFlow, type DeviceNodeData } from '@/modules/live-event-topology/ui/topology-flow';
 import { useTopologyWorkspace } from '@/modules/live-event-topology/ui/topology-provider';
+import { visibleEventsForSite } from '@/modules/live-event-topology/application/event-site';
 import type { DeviceRole, GeneratedTopology, TopologyOverrideDelta } from '@/modules/live-event-topology/domain/models';
 import { TopologyBackButton } from '@/modules/live-event-topology/ui/topology-navigation';
 
@@ -21,6 +22,7 @@ const templateKey = 'headend-studio:topology:templates:v1';
 
 export default function TopologyEditorPage() {
   const { events, topologies, selectedEventId, setSelectedEventId, saveTopology } = useTopologyWorkspace();
+  const visibleEvents = visibleEventsForSite(events);
   const generated = topologies.find((item) => item.eventId === selectedEventId) ?? topologies[0];
   const initial = useMemo(() => topologyToFlow(generated), [generated]);
   const [nodes, setNodes] = useState<Node<DeviceNodeData>[]>(initial.nodes);
@@ -207,7 +209,7 @@ export default function TopologyEditorPage() {
         </div>
         <Select value={selectedEventId} onValueChange={setSelectedEventId}>
           <SelectTrigger className="ml-auto w-64"><SelectValue /></SelectTrigger>
-          <SelectContent>{events.map((event) => <SelectItem key={event.id} value={event.id}>{event.title}</SelectItem>)}</SelectContent>
+          <SelectContent>{visibleEvents.map((event) => <SelectItem key={event.id} value={event.id}>{event.title}</SelectItem>)}</SelectContent>
         </Select>
         <Button size="sm" variant="outline" onClick={undo} disabled={!history.length}><Undo2 className="mr-2 size-4" />Undo</Button>
         <Button size="sm" variant="outline" onClick={redo} disabled={!redoStack.length}><Redo2 className="mr-2 size-4" />Redo</Button>

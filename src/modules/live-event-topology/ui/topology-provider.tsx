@@ -6,6 +6,8 @@ import { evaluateAlarms } from '../application/evaluate-alarms';
 import { generateTopology } from '../application/generate-topology';
 import { mergeTopologyOverride, normalizeTopologyOverride } from '../application/topology-override';
 import { migrateLifecycle } from '../application/lifecycle-migration';
+import { visibleEventsForSite } from '../application/event-site';
+import { monitoringDeviceIds } from '../application/monitoring-inventory';
 import type { Alarm, DeviceState, Event, GeneratedTopology, EventHealth, TopologyOverrideDelta } from '../domain/models';
 
 export type SimulationScenario =
@@ -19,7 +21,7 @@ export type SimulationScenario =
   | 'recovery';
 
 function scenarioStates(topologies: GeneratedTopology[], scenario: SimulationScenario, now: string): DeviceState[] {
-  const deviceIds = [...new Set(topologies.flatMap((item) => item.nodes.flatMap((node) => node.deviceId ? [node.deviceId] : [])))];
+  const deviceIds = monitoringDeviceIds(topologies);
   if (scenario === 'normal' || scenario === 'recovery') {
     return deviceIds.map((deviceId) => ({ deviceId, state: 'online', observedAt: now, providerId: 'simulation' }));
   }
@@ -73,6 +75,9 @@ export type WorkspaceSourceStatus = {
   eventCount: number;
   worksheetCount: number;
   sourceVersion?: string;
+  nextSync?: string;
+  error?: string;
+  stale?: boolean;
 };
 
 export type WorkspaceSourceConfig = {
@@ -117,7 +122,7 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   const [savedTopologies, setSavedTopologies] = useState<Record<string, TopologyOverrideDelta | GeneratedTopology>>({});
   const [lifecycleOverrides, setLifecycleOverrides] = useState<Record<string, EventLifecycleOverride>>({});
   const generatedTopologies = useMemo(
-    () => events.map((event) => {
+    () => visibleEventsForSite(events).map((event) => {
       const topology = generateTopology(event, new Date(0).toISOString());
       return lifecycleOverrides[event.id]?.status === 'ended'
         ? {
@@ -152,7 +157,7 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
     const monitored = topologies.filter((topology) =>
       lifecycleOverrides[topology.eventId]?.status !== 'ended'
       && lifecycleOverrides[topology.eventId]?.status !== 'deleted'
-      && events.some((event) => event.id === topology.eventId && event.checklistDate === monitoringDate),
+      && visibleEventsForSite(events).some((event) => event.id === topology.eventId && event.checklistDate === monitoringDate),
     );
     return evaluateAlarms(monitored, scenarioStates(monitored, scenario, now), [], now);
   }, [events, monitoringDate, topologies, scenario, lifecycleOverrides]);

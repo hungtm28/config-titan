@@ -16,11 +16,21 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 | Audit Profile | `/audit`, `src/components/audit-profile-workspace.tsx`, `src/lib/standard-profiles/audit-display.ts` | Upload JSON, trích xuất/tổng hợp mọi profile, search, Job/codec filter, sort, resize, horizontal scroll và CSV; không đối chiếu reference trên UI. Smart Audit engines được giữ độc lập. |
 | Editor cũ `/ateme` — Hidden/Inactive | `/ateme`, `src/app/ateme/` | Legacy editor, route và logic được giữ nguyên nhưng không có entry điều hướng. |
 | Checklist | `src/lib/navigation.ts` | Mở spreadsheet hiện hữu trong tab mới; nội dung tạo checklist không nằm trong ứng dụng; hiện vẫn hiển thị. |
+| Live Event Topology — HN First | `/topology`, `src/modules/live-event-topology/` | Monitoring Wall/Event List/Editor/rotation mặc định chỉ hiển thị Event Site HN. Device Site HCM vẫn được giữ trong topology khi Checklist phân bổ thiết bị backup cho Event HN. KUMO chỉ là topology node vật lý, không có trạng thái Connected/Normal thật. |
 | App Shell / Navigation | `src/components/app-shell.tsx`, `src/components/app-sidebar.tsx`, `src/components/app-header.tsx`, `src/lib/navigation.ts` | Sidebar theo nhóm, active route, collapse/tooltip, header theo ngữ cảnh, responsive navigation; visibility được lọc tập trung; Coming Soon chỉ dành cho planned modules. |
 | Theme | `src/components/theme-provider.tsx`, `src/app/globals.css`, `/settings` | Hỗ trợ Dark/Light/System, Dark mặc định, lưu lựa chọn bằng cookie và đồng bộ System với OS. |
-| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.5.0 lấy từ package metadata; release name là Configuration Intelligence; Template Standard V13 là metadata riêng. |
+| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.6.0 lấy từ package metadata; release name là Configuration Intelligence; Template Standard V13 là metadata riêng. |
 | Toast | `src/hooks/use-toast.ts`, UI toast | Thông báo thành công/lỗi; chỉ giữ tối đa một toast trong state. |
 | Genkit dev entrypoint | `src/ai/` | Cấu hình plugin Google GenAI, nhưng không thấy flow/user-facing feature đang gọi. |
+
+## Google Drive Auto Sync — Phase 6C.3b
+
+- Scheduler chạy trong Node server process và được đăng ký qua `src/instrumentation.ts`; không cần browser mở. Mặc định kiểm tra metadata mỗi 5 phút.
+- Khi metadata không đổi, provider trả snapshot last-known-good mà không download/parse workbook. Khi đổi, workbook được giới hạn kích thước, parse server-side và reconcile theo Event identity.
+- Single-flight ngăn request manual và scheduled chồng lẫn nhau; timeout và backoff dần tránh lặp lỗi liên tục.
+- Snapshot chỉ nằm trong RAM. UI hiển thị Last Attempt, Last Success, Next Sync, Error, Stale/No Data và số Event. Restart làm mất RAM snapshot và kích hoạt resync.
+- Rolling cache dùng operational day `Asia/Ho_Chi_Minh`, cutoff 05:00; giữ ngày hiện tại, hai operational days trước và future. Event active được giữ qua retention.
+- Viewer xem status; Operator sync manual; Admin đổi source configuration. Local XLSX vẫn là fallback thủ công và không được scheduler server đọc từ trình duyệt.
 
 ## Module visibility
 
