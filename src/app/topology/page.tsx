@@ -10,11 +10,13 @@ import { useTopologyWorkspace } from '@/modules/live-event-topology/ui/topology-
 import { rememberTopologyPath } from '@/modules/live-event-topology/ui/topology-navigation';
 import { operationalDateAt } from '@/modules/live-event-topology/application/operational-date';
 import { visibleEventsForSite } from '@/modules/live-event-topology/application/event-site';
+import { monitoringProjectionForNode, useMonitoringClient } from '@/modules/monitoring-core/ui/monitoring-provider';
 import { eventNeedsConfirmation, isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '@/modules/live-event-topology/application/monitoring-state';
 
 export default function TopologyMonitoringPage() {
   const router = useRouter();
   const { events, topologies, alarms, health, selectedEventId, setSelectedEventId, scenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, sourceStatus } = useTopologyWorkspace();
+  const monitoring = useMonitoringClient();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [selectedNode, setSelectedNode] = useState<string>();
@@ -27,6 +29,7 @@ export default function TopologyMonitoringPage() {
   const selectedTopology = dayTopologies.find((item) => item.eventId === selectedEventId) ?? dayTopologies[0];
   const selectedEvent = dayEvents.find((item) => item.id === selectedTopology?.eventId);
   const selectedNodeData = selectedTopology?.nodes.find((node) => node.id === selectedNode);
+  const selectedMonitoring = monitoringProjectionForNode(selectedNodeData?.deviceId, monitoring.byDevice);
   const selectedEdgeData = selectedTopology?.edges.find((edge) => edge.id === selectedNode);
   const visibleEvents = useMemo(() => dayEvents.filter((event) => lifecycleOverrides[event.id]?.status !== 'deleted'), [dayEvents, lifecycleOverrides]);
   const monitoredEvents = useMemo(() => visibleEvents.filter((event) => lifecycleOverrides[event.id]?.status !== 'ended'), [visibleEvents, lifecycleOverrides]);
@@ -228,6 +231,7 @@ export default function TopologyMonitoringPage() {
           ) : selectedTopology ? <TopologyFlow
             key={selectedTopology.eventId + selectedTopology.revision}
             topology={selectedTopology}
+            monitoringByDevice={monitoring.byDevice}
             onNodeClick={(_event, node) => { setSelectedNode(node.id); setInspectorOpen(true); setAutoSwitch(false); }}
             onEdgeClick={(_event, edge) => { setSelectedNode(edge.id); setInspectorOpen(true); setAutoSwitch(false); }}
           /> : <div className="flex h-[420px] items-center justify-center rounded border text-sm text-muted-foreground">Không có Checklist cho ngày này.</div>}
@@ -302,12 +306,19 @@ export default function TopologyMonitoringPage() {
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded border p-2">CPU<p className="mt-1 font-semibold">Unknown</p></div>
-                    <div className="rounded border p-2">RAM<p className="mt-1 font-semibold">Unknown</p></div>
-                    <div className="rounded border p-2">Nhiệt độ<p className="mt-1 font-semibold">Unknown</p></div>
-                    <div className="rounded border p-2">Input<p className="mt-1 font-semibold">Unknown</p></div>
+                    <div className="rounded border p-2">CPU<p className="mt-1 font-semibold">{selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu?.utilizationPercent ?? '—'}{selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu ? '%' : ''}</p></div>
+                    <div className="rounded border p-2">RAM<p className="mt-1 font-semibold">{selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.utilizationPercent ?? '—'}{selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory ? '%' : ''}</p></div>
+                    <div className="rounded border p-2">Nhiệt độ<p className="mt-1 font-semibold">{selectedMonitoring?.capabilities.temperature?.observation?.metrics?.temperature?.[0]?.celsius ?? '—'}</p></div>
+                    <div className="rounded border p-2">Freshness<p className="mt-1 font-semibold capitalize">{selectedMonitoring?.freshness ?? 'no-data'}</p></div>
                   </div>
-                  <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3 text-amber-500">Kiểm tra nguồn dữ liệu và xác nhận state provider trước khi vận hành.</div>
+                  <div className="grid grid-cols-2 gap-2 rounded border bg-background/40 p-3">
+                    <p>Reachability<br /><b>{selectedMonitoring?.reachability ?? 'unknown'}</b></p>
+                    <p>Health<br /><b>{selectedMonitoring?.health ?? 'unknown'}</b></p>
+                    <p>Workload<br /><b>{selectedMonitoring?.workload ?? 'unknown'}</b></p>
+                    <p>Running Jobs<br /><b>{selectedMonitoring?.capabilities.resources?.observation?.metrics?.workload?.runningJobCount ?? '—'}</b></p>
+                    <p className="col-span-2">Last observation<br /><b>{selectedMonitoring?.updatedAt ?? 'No observation'}</b></p>
+                  </div>
+                  <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3 text-amber-500">Monitoring client: {monitoring.status}. Không polling thiết bị thật trong phase này.</div>
                 </>
               ) : <p className="py-8 text-center text-muted-foreground">Chọn node hoặc link để xem chi tiết.</p>}
             </div>

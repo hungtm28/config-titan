@@ -12,6 +12,7 @@ import { migrateLifecycle } from '../../src/modules/live-event-topology/applicat
 import { parseVisibilityXml } from '../../src/modules/live-event-topology/adapters/local-xlsx/xlsx-visibility.ts';
 import { GoogleDriveEventProvider } from '../../src/modules/live-event-topology/adapters/google-drive-xlsx/google-drive-event-provider.ts';
 import { parseDriveFileId } from '../../src/modules/live-event-topology/adapters/google-drive-xlsx/drive-source.ts';
+import { shouldReplaceEditorDraft } from '../../src/modules/live-event-topology/application/editor-sync.ts';
 
 test('Business: XLSX rows identify sanitized multi-line HCM allocation', () => {
   const result = new WorkbookXlsxParser().parse({
@@ -43,6 +44,13 @@ test('Business: topology generation is deterministic and data-driven without una
   assert.equal(unresolved.templateId, null);
   assert.equal(unresolved.nodes.length, event.allocations.length);
   assert.equal(unresolved.nodes.some((node) => node.label.includes('unavailable')), false);
+});
+
+test('Business: monitoring refresh never replaces an unsaved or saving editor draft', () => {
+  assert.equal(shouldReplaceEditorDraft(false, false), true);
+  assert.equal(shouldReplaceEditorDraft(true, false), false);
+  assert.equal(shouldReplaceEditorDraft(false, true), false);
+  assert.equal(shouldReplaceEditorDraft(true, true), false);
 });
 
 test('Business: rotation honors pin before critical alarms', () => {

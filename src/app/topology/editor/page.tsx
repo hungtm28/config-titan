@@ -11,6 +11,7 @@ import { useTopologyWorkspace } from '@/modules/live-event-topology/ui/topology-
 import { visibleEventsForSite } from '@/modules/live-event-topology/application/event-site';
 import type { DeviceRole, GeneratedTopology, TopologyOverrideDelta } from '@/modules/live-event-topology/domain/models';
 import { TopologyBackButton } from '@/modules/live-event-topology/ui/topology-navigation';
+import { shouldReplaceEditorDraft } from '@/modules/live-event-topology/application/editor-sync';
 
 type LayoutSnapshot = {
   positions: Record<string, { x: number; y: number }>;
@@ -34,12 +35,15 @@ export default function TopologyEditorPage() {
   const [history, setHistory] = useState<Array<{ nodes: Node<DeviceNodeData>[]; edges: Edge[] }>>([]);
   const [redoStack, setRedoStack] = useState<Array<{ nodes: Node<DeviceNodeData>[]; edges: Edge[] }>>([]);
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
 
   useEffect(() => {
+    if (!shouldReplaceEditorDraft(dirty, saving)) return;
     const next = topologyToFlow(generated);
     setNodes(next.nodes);
     setEdges(next.edges);
-  }, [generated]);
+  }, [dirty, generated, saving]);
 
   const checkpoint = useCallback(() => {
     setDirty(true);
@@ -122,7 +126,9 @@ export default function TopologyEditorPage() {
     } : edge));
   };
 
-  const save = () => {
+  const save = async () => {
+    setSaving(true);
+    setSaveError(undefined);
     const positions = Object.fromEntries(nodes.map((node) => [node.id, node.position]));
     const currentGeneratedEdgeIds = new Set(generated.edges.map((edge) => edge.id));
     const saved: GeneratedTopology = {
@@ -155,9 +161,14 @@ export default function TopologyEditorPage() {
       removedEdgeIds: generated.edges.filter((edge) => !edges.some((candidate) => candidate.id === edge.id)).map((edge) => edge.id),
       updatedAt: new Date().toISOString(),
     };
-    saveTopology(saved, delta);
-    window.localStorage.removeItem(layoutKey);
-    setDirty(false);
+    const persisted = await saveTopology(saved, delta);
+    if (persisted) {
+      window.localStorage.removeItem(layoutKey);
+      setDirty(false);
+    } else {
+      setSaveError('Không lưu được topology. Draft vẫn được giữ để retry hoặc reload canonical state sau conflict.');
+    }
+    setSaving(false);
   };
 
   useEffect(() => {
@@ -213,8 +224,9 @@ export default function TopologyEditorPage() {
         </Select>
         <Button size="sm" variant="outline" onClick={undo} disabled={!history.length}><Undo2 className="mr-2 size-4" />Undo</Button>
         <Button size="sm" variant="outline" onClick={redo} disabled={!redoStack.length}><Redo2 className="mr-2 size-4" />Redo</Button>
-        <Button size="sm" onClick={save}><Save className="mr-2 size-4" />Lưu topology</Button>
+        <Button size="sm" onClick={() => void save()} disabled={saving}><Save className="mr-2 size-4" />{saving ? 'Đang lưu…' : 'Lưu topology'}</Button>
       </div>
+      {saveError && <p className="rounded border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive">{saveError}</p>}
       <div className="grid gap-3 xl:grid-cols-[260px_minmax(0,1fr)]">
         <aside className="space-y-3 rounded-lg border bg-card/50 p-3">
           <p className="text-sm font-semibold">Node</p>

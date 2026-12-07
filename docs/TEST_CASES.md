@@ -269,6 +269,45 @@ Automated `Business:` coverage mới nằm trong `drive-sync-phase6c3b.test.mjs`
 | R4-02 | NEA exact physical IP/alias | Physical Resolved không chuyển thành LogicalGroup. |
 | MET-01 | LogicalGroup/PhysicalOnly/LogicalSignal | Không cộng vào resolved physical; rate và coverage tính riêng. |
 
+## Phase 6D.2a — Monitoring Core Framework
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| MON-01 | Inventory policy count | 31 continuous, 20 HCM event-driven; unresolved/logical/KUMO không tạo task. |
+| MON-02 | Nhiều Event dùng một device | Một task/device/provider/capability; Event ended không tắt nếu Event khác còn active. |
+| MON-03 | Concurrent tick, timeout, retry | Single-flight, concurrency bounded, abort/timeout, retry tối đa và backoff. |
+| MON-04 | Cache success/failure/stale/no-data | Latest valid giữ nguyên; failure không ghi zero; stale TTL và out-of-order reject. |
+| MON-05 | Missing/unsupported/idle/HTTP success | Missing != zero, Unsupported != unhealthy, Idle != unreachable, success != healthy. |
+| MON-06 | Provider offline/auth failure | Không biến mọi device thành unreachable/hardware failure. |
+| MON-07 | Monitoring API authorization | Viewer+ đọc projection; unauthorized 401; raw provider data/credentials không expose. |
+| MON-08 | No real HTTP connector | Test/fake adapter only; no device request hoặc polling thật. |
+
+## Phase 6D.2b — Shared Workspace State
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| WS-01 | Hai client edit cùng revision | Một write thành công; client khác nhận 409 + state mới. |
+| WS-02 | Restart/corrupt JSON | Restart reload state; corrupt file báo unavailable, không silent overwrite. |
+| WS-03 | End/Hide/Restore/tombstone | Mọi client refresh cùng state; hidden Event không tái xuất sau sync. |
+| WS-04 | Drive source Admin change | Allowlist validated, persisted, scheduler restart recovery; Operator bị từ chối. |
+| WS-05 | Retention current/2 days/future/active exception | Chỉ state ngoài policy bị cleanup; source config giữ nguyên. |
+| WS-06 | LocalStorage migration | Confirmed import idempotent; không ghi đè server entry hiện hữu. |
+| WS-07 | Event-driven monitoring eligibility | Future/ended/hidden không poll; shared device còn Event active vẫn eligible. |
+| WS-08 | Server unavailable/cross-origin/unauthorized | UI không báo mutation success; backend trả 401/403/409 phù hợp. |
+
+## Phase 6D.2c — Monitoring UI Integration
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| MUI-01 | Add Node chưa Save, monitoring refresh nhiều lần | Draft node không bị reset; layout/editor state độc lập monitoring. |
+| MUI-02 | Monitoring fetch lỗi/timeout | Last-valid state giữ lại, UI stale/unavailable; graph không reset. |
+| MUI-03 | CPU/RAM/Temperature/running Jobs missing | Hiển thị dash/Unknown, không zero/healthy. |
+| MUI-04 | KUMO/Nimble/NEA LogicalGroup | Không inherit physical observation. |
+| MUI-05 | Một physical device ở nhiều Event | Một projection dùng chung theo stable device ID. |
+| MUI-06 | Checklist Job vs observed running Job | Checklist count không hiển thị như Running Job. |
+| MUI-07 | Settings engine status | Real polling false, provider/task/cache/policy chỉ read-only. |
+| MUI-08 | Existing rotation/pin | Monitoring refresh không đổi Event selection/pin/rotation behavior. |
+
 ## Template Catalog Management — Phase 4A.2
 
 | ID | Kịch bản | Kết quả mong đợi |

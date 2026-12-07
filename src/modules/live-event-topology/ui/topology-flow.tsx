@@ -19,13 +19,16 @@ import {
 import { useEffect, useMemo } from 'react';
 import { useNodesInitialized, useReactFlow } from '@xyflow/react';
 import type { GeneratedTopology, TopologyNode } from '../domain/models';
+import type { MonitoringProjection } from '../../monitoring-core/ui/monitoring-provider';
 
 export type DeviceNodeData = {
   topologyNode: TopologyNode;
+  monitoring?: MonitoringProjection;
 };
 
 function DeviceNode({ data, selected }: NodeProps<Node<DeviceNodeData>>) {
   const node = data.topologyNode;
+  const monitoring = data.monitoring;
   const stateClass =
     node.state === 'critical' || node.state === 'offline'
       ? 'border-red-500/70 bg-red-500/10'
@@ -43,7 +46,7 @@ function DeviceNode({ data, selected }: NodeProps<Node<DeviceNodeData>>) {
         <span className="rounded bg-secondary px-1.5 py-0.5 text-[9px] uppercase tracking-wide">
           {node.branch}
         </span>
-        <span className="h-2 w-2 rounded-full bg-muted-foreground" title={node.state} />
+        <span className="h-2 w-2 rounded-full bg-muted-foreground" title={monitoring ? `${monitoring.reachability} · ${monitoring.health} · ${monitoring.freshness}` : 'Monitoring Unknown'} />
       </div>
       <p className="mt-2 truncate text-sm font-semibold" title={node.label}>{node.label}</p>
       <p className="mt-1 text-xs capitalize text-muted-foreground">
@@ -62,6 +65,11 @@ function DeviceNode({ data, selected }: NodeProps<Node<DeviceNodeData>>) {
         </p>
       )}
       {node.state === 'offline' && <p className="mt-1 text-[10px] font-semibold uppercase text-muted-foreground">OFF theo Event</p>}
+      {node.kind === 'device' && !['physical-only', 'logical-signal', 'logical-group'].includes(node.resolutionStatus ?? '') && (
+        <p className="mt-1 truncate text-[9px] text-muted-foreground">
+          {monitoring ? `${monitoring.reachability} · ${monitoring.health} · ${monitoring.freshness}` : 'Unknown · No Data'}
+        </p>
+      )}
       {node.placeholder && <p className="mt-1 text-[10px] text-amber-500">Thông tin chưa xác định</p>}
       <Handle type="source" position={Position.Right} className="!bg-primary" />
     </div>
@@ -80,7 +88,11 @@ const roleOrder = [
   'unknown',
 ];
 
-export function topologyToFlow(topology: GeneratedTopology, overrides: Record<string, { x: number; y: number }> = {}) {
+export function topologyToFlow(
+  topology: GeneratedTopology,
+  overrides: Record<string, { x: number; y: number }> = {},
+  monitoringByDevice: ReadonlyMap<string, MonitoringProjection> = new Map(),
+) {
   const counts = new Map<string, number>();
   const presentRoles = roleOrder.filter((role) => topology.nodes.some((node) => node.role === role));
   const nodes: Node<DeviceNodeData>[] = topology.nodes.map((node) => {
@@ -91,7 +103,7 @@ export function topologyToFlow(topology: GeneratedTopology, overrides: Record<st
       id: node.id,
       type: 'device',
       position: overrides[node.id] ?? node.position ?? { x: column * 245, y: row * 115 + (node.branch === 'backup' ? 30 : 0) },
-      data: { topologyNode: node },
+      data: { topologyNode: node, monitoring: node.deviceId ? monitoringByDevice.get(node.deviceId) : undefined },
     };
   });
   const edges: Edge[] = topology.edges.map((edge) => ({
@@ -116,6 +128,7 @@ export function TopologyFlow({
   onNodeClick,
   onEdgeClick,
   positions,
+  monitoringByDevice,
 }: {
   topology?: GeneratedTopology;
   editable?: boolean;
@@ -127,10 +140,11 @@ export function TopologyFlow({
   onNodeClick?: React.ComponentProps<typeof ReactFlow<Node<DeviceNodeData>, Edge>>['onNodeClick'];
   onEdgeClick?: React.ComponentProps<typeof ReactFlow<Node<DeviceNodeData>, Edge>>['onEdgeClick'];
   positions?: Record<string, { x: number; y: number }>;
+  monitoringByDevice?: ReadonlyMap<string, MonitoringProjection>;
 }) {
   const flow = useMemo(
-    () => topology ? topologyToFlow(topology, positions) : { nodes: nodes ?? [], edges: edges ?? [] },
-    [topology, positions, nodes, edges],
+    () => topology ? topologyToFlow(topology, positions, monitoringByDevice) : { nodes: nodes ?? [], edges: edges ?? [] },
+    [topology, positions, monitoringByDevice, nodes, edges],
   );
   return <ReactFlowProvider><TopologyCanvas
     flow={flow}

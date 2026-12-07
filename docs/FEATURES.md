@@ -49,6 +49,31 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 - NEA LogicalGroup giữ candidate devices và verified physical associations tách biệt, hỗ trợ Pending Discovery/Missing Channel Identity; không sinh physical NEA link khi chưa xác minh.
 - Inventory Summary có Physical Resolution Rate, Classification Coverage và filter Unresolved theo role/reason.
 
+## Monitoring Core — Phase 6D.2a
+
+- Core models tách reachability/health/workload/freshness/capability/monitoring status; CPU/RAM/temperature/workload giữ provenance và nullable unknown.
+- Policy engine sinh 31 continuous và 20 event-driven physical devices; shared Event allocation được dedupe theo physical device/provider/capability.
+- Scheduler server framework hỗ trợ bounded concurrency, timeout/cancel, limited retry, backoff/jitter, single-flight và provider throttling. Chỉ fake/deterministic adapter được dùng trong phase.
+- State cache giữ latest observation và failure metadata trong RAM; stale/no-data không ghi metric cũ bằng zero.
+- Internal read-only API `/api/topology/monitoring`; real polling disabled, cache read không gọi thiết bị.
+- Cấu hình: [MONITORING_CORE_SETUP.md](MONITORING_CORE_SETUP.md).
+
+## Shared Workspace State — Phase 6D.2b
+
+- Event End/Restore, Hide/Delete tombstone, manual override và canonical Drive source được lưu trên internal server JSON state, không còn phụ thuộc LocalStorage làm nguồn chuẩn.
+- Workspace API dùng revision, same-origin mutation và role Viewer/Operator/Admin. Browser hiển thị sync/conflict/unavailable và refresh sau mutation/focus.
+- Atomic/corrupt-safe JSON state nằm ngoài repo/public; không lưu workbook, credentials, inventory hoặc monitoring observation.
+- LocalStorage migration cần xác nhận và chỉ Operator/Admin; import idempotent, không upload toàn bộ browser tự động.
+- Drive sync/tombstone retention và Monitoring Core event-driven eligibility dùng cùng lifecycle canonical. Cấu hình: [SHARED_WORKSPACE_SETUP.md](SHARED_WORKSPACE_SETUP.md).
+
+## Monitoring UI Integration — Phase 6D.2c
+
+- Monitoring client dùng một refresh 5 giây, single-flight, timeout và last-valid-on-error; không trigger API thiết bị thật.
+- Device Inventory hiển thị Reachability, Health, Workload, Freshness và optional CPU/RAM/Temperature/Running Jobs cùng resolver details.
+- Monitoring Wall dùng stable device ID cho compact node status; Inspector hiển thị provider-independent unknown metrics, alarm/workload/last observation/freshness khi available.
+- KUMO, Nimble, NEA LogicalGroup và unresolved allocation không nhận monitoring state qua physical ID.
+- Settings hiển thị engine/policy/cache status nhưng không có control enable real polling.
+
 ## Module visibility
 
 `src/lib/navigation.ts` chứa cấu hình `moduleVisibility`, dùng chung cho Sidebar desktop/mobile và Dashboard. Hiện `templateLibrary`, `standardProfileLibrary` và `atemeEditor` là `false` (Hidden/Inactive); `titanConfigurator`, `compareJson`, `auditProfile` và `checklist` là `true`. Chuyển giá trị về `true` trong source để đưa module trở lại menu và Dashboard; không cần khôi phục route, không cần website toggle và không dùng localStorage. Các module ẩn không bị chuyển sang Coming Soon.

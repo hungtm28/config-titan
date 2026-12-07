@@ -339,3 +339,29 @@ Checklist thực tế và editor cũ chưa được xác minh: Google Drive yêu
 - NEA generic không được ép thành physical device. `LogicalDeviceGroup` giữ channel identity/evidence, candidate physical IDs và verified physical IDs riêng; association state `PendingDiscovery|MissingChannelIdentity|Resolved|Ambiguous|NotFound`.
 - Physical Resolution Rate chỉ chia trên eligible physical allocations. Classification Coverage tính category đã nhận diện; LogicalGroup không được cộng vào Resolved.
 - `NeaChannelProvider` là interface chuẩn bị cho discovery/multi-device association; chưa có implementation HTTP/polling.
+
+### Phase 6D.2a - Monitoring Core
+
+- `src/modules/monitoring-core/` tách domain, policy, normalization, state cache, scheduler, provider contracts, fake adapter và server runtime.
+- State tách Reachability, Health, Workload, Freshness, Capability và MonitoringStatus; missing metric giữ `null/unknown`, không đổi thành zero/healthy.
+- Policy chỉ tạo task từ verified inventory physical identity. HN + HCM Gateway/NEA là continuous; HCM Transcoder là event-driven và dedupe theo device/provider/capability.
+- Scheduler server singleton được dependency-injected; single-flight, bounded concurrency, timeout/abort, retry/backoff+jitter, throttling và graceful stop. Google Drive scheduler độc lập.
+- Cache RAM theo device/capability/source chỉ giữ latest valid observation, attempt/success/error/freshness/failure count. Out-of-order observation bị từ chối.
+- Monitoring API là cache projection Viewer+, không expose raw payload/config và không trigger real polling.
+- Real connectors/polling/UI integration/Shared Workspace State không nằm trong Phase 6D.2a.
+
+### Phase 6D.2b - Shared Workspace State
+
+- `src/modules/shared-workspace/` là source of truth cho lifecycle, tombstone, override delta và canonical Drive source. State JSON nằm ngoài repository/public qua server-only directory env.
+- Repository dùng schema validation, serialized mutations, revision CAS, atomic temporary file + rename; corrupt file trả unavailable và không bị thay bằng empty.
+- Viewer đọc; Operator mutate lifecycle/override/import; Admin thêm source configuration. Same-origin và schema validation chạy backend.
+- Browser refresh nhẹ theo 5s/focus; mutation chỉ apply UI sau server success. Conflict trả state mới, không silent last-write-wins.
+- Drive sync re-applies tombstones và active exceptions sau reconcile. Restart bootstrap source chỉ từ allowlisted persisted config.
+- Monitoring policy đọc lifecycle canonical; future/ended/deleted Events không trực tiếp kích hoạt HCM event-driven polling, một device còn Event active khác vẫn eligible.
+
+### Phase 6D.2c - Monitoring UI Integration
+
+- `MonitoringClientProvider` ở root đọc `/api/topology/monitoring` một request single-flight mỗi interval, giữ last-valid projection khi lỗi và không trigger polling.
+- Monitoring projection keyed bằng canonical physical device ID được share giữa Inventory và Topology. React Flow graph/draft/workspace state độc lập khỏi monitoring refresh.
+- KUMO/Nimble/NEA LogicalGroup/Unresolved không lookup physical observation. Missing/unsupported/no-data giữ Unknown/dash, không Normal/zero.
+- Settings chỉ hiển thị engine/policy/cache read-only; không có start polling hay connector control.

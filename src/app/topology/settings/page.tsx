@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LocalXlsxEventProvider } from '@/modules/live-event-topology/adapters/local-xlsx/local-xlsx-event-provider';
 import { useTopologyWorkspace, type SimulationScenario } from '@/modules/live-event-topology/ui/topology-provider';
+import { useMonitoringClient } from '@/modules/monitoring-core/ui/monitoring-provider';
 
 const sourceKey = 'headend-studio:topology:source-settings:v1';
 
@@ -23,7 +24,8 @@ type PersistedSourceSettings = {
 };
 
 export default function TopologySettingsPage() {
-  const { events, setEvents, selectedEventId, setSelectedEventId, scenario, setScenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig } = useTopologyWorkspace();
+  const monitoring = useMonitoringClient();
+  const { workspaceRevision, workspaceUpdatedAt, workspaceSyncStatus, importLocalWorkspace, events, setEvents, selectedEventId, setSelectedEventId, scenario, setScenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig } = useTopologyWorkspace();
   const { fileUrl: sourceUrl, fileId, month, year, type: sourceType } = sourceConfig;
   const setSourceUrl = (fileUrl: string) => setSourceConfig((current) => ({ ...current, fileUrl }));
   const setFileId = (fileId: string) => setSourceConfig((current) => ({ ...current, fileId }));
@@ -142,6 +144,25 @@ export default function TopologySettingsPage() {
     setSourceStatus((current) => ({ ...current, lastAttempt: attemptedAt }));
     setConnectionStatus('Testing');
     setErrorMessage('');
+    if (operation === 'sync' && internalRole === 'admin') {
+      const sourceResponse = await fetch('/api/topology/workspace/source', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          expectedRevision: workspaceRevision,
+          fileUrl: sourceUrl,
+          fileId,
+          month: Number(month),
+          year: Number(year),
+        }),
+      });
+      if (!sourceResponse.ok) {
+        const sourceResult = await sourceResponse.json() as { code?: string };
+        setConnectionStatus(sourceResponse.status === 409 ? 'Conflict' : 'Error');
+        setErrorMessage(sourceResult.code ?? 'Canonical Drive source could not be saved.');
+        return;
+      }
+    }
     const response = await fetch(`/api/topology/drive/${operation}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -262,6 +283,7 @@ export default function TopologySettingsPage() {
           <p className="text-xs text-muted-foreground">Live Event Topology</p>
         </div>
         <h1 className="text-xl font-semibold">Checklist Source & Simulation</h1>
+        <p className="mt-1 text-xs text-muted-foreground">Workspace: <b>{workspaceSyncStatus}</b>{workspaceUpdatedAt ? ` · revision ${workspaceRevision} · ${workspaceUpdatedAt}` : ''}</p>
       </div>
       <section className="grid gap-4 rounded-lg border bg-card/50 p-4 lg:grid-cols-2">
         <div className="space-y-3">
@@ -340,6 +362,7 @@ export default function TopologySettingsPage() {
           <p className="rounded border bg-background/50 p-3 text-xs text-muted-foreground">{status}</p>
           <p className="text-[10px] text-muted-foreground">Workbook được xử lý trong trình duyệt, không upload server, không copy vào repository/public và không lưu raw bytes vào LocalStorage.</p>
           {sourceType === 'google-drive-xlsx' && <p className="text-[10px] text-muted-foreground">Scheduler chạy trong server. Snapshot chỉ nằm trong RAM; restart sẽ tự resync và hiển thị No Data cho tới khi có snapshot tốt.</p>}
+          <Button variant="outline" size="sm" disabled={workspaceSyncStatus !== 'ready'} onClick={() => void importLocalWorkspace()}>Import Local Lifecycle</Button>
         </div>
         <div className="space-y-3">
           <p className="text-sm font-semibold">Lịch sử đồng bộ</p>
@@ -358,6 +381,25 @@ export default function TopologySettingsPage() {
               {['normal', 'cpu-anomaly', 'device-offline', 'input-loss', 'job-error', 'nea-live-warning', 'shared-device-failure', 'recovery'].map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}
             </SelectContent>
           </Select>
+        </div>
+      </section>
+      <section className="rounded-lg border bg-card/50 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-semibold">Monitoring Engine</h2>
+            <p className="text-xs text-muted-foreground">Read-only status. Real provider polling remains disabled.</p>
+          </div>
+          <span className="text-xs">{monitoring.status} · {monitoring.lastUpdatedAt ?? 'No update'}</span>
+        </div>
+        <div className="mt-3 grid gap-2 text-xs sm:grid-cols-4">
+          <EngineMetric label="Engine running" value={String(monitoring.engine?.running ?? false)} />
+          <EngineMetric label="Real polling" value={String(monitoring.engine?.realPollingEnabled ?? false)} />
+          <EngineMetric label="Providers" value={monitoring.engine?.providerCount ?? 0} />
+          <EngineMetric label="Planned tasks" value={monitoring.engine?.taskCount ?? 0} />
+          <EngineMetric label="Executable tasks" value={monitoring.engine?.realPollingEnabled ? monitoring.engine?.taskCount ?? 0 : 0} />
+          <EngineMetric label="Continuous" value={monitoring.engine?.policies?.continuous ?? 0} />
+          <EngineMetric label="Event-driven active" value={monitoring.engine?.policies?.eventDriven ?? 0} />
+          <EngineMetric label="Not monitored / cache" value={`${monitoring.engine?.policies?.notMonitored ?? 0} / ${monitoring.engine?.state.length ?? 0}`} />
         </div>
       </section>
       <section className="rounded-lg border bg-card/50 p-4">
@@ -396,4 +438,8 @@ export default function TopologySettingsPage() {
       </section>
     </div>
   );
+}
+
+function EngineMetric({ label, value }: { label: string; value: string | number }) {
+  return <div className="rounded border p-3"><p className="text-muted-foreground">{label}</p><b className="mt-1 block">{value}</b></div>;
 }

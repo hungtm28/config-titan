@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { mockEvents } from '../adapters/mock-events';
 import { evaluateAlarms } from '../application/evaluate-alarms';
 import { generateTopology } from '../application/generate-topology';
@@ -41,6 +41,11 @@ function scenarioStates(topologies: GeneratedTopology[], scenario: SimulationSce
 }
 
 interface WorkspaceValue {
+  workspaceRevision: number;
+  workspaceUpdatedAt?: string;
+  workspaceSyncStatus: 'loading' | 'ready' | 'stale' | 'unavailable' | 'conflict';
+  refreshWorkspace: () => Promise<void>;
+  importLocalWorkspace: () => Promise<void>;
   events: Event[];
   setEvents: React.Dispatch<React.SetStateAction<Event[]>>;
   topologies: GeneratedTopology[];
@@ -50,7 +55,7 @@ interface WorkspaceValue {
   setScenario: React.Dispatch<React.SetStateAction<SimulationScenario>>;
   selectedEventId: string;
   setSelectedEventId: React.Dispatch<React.SetStateAction<string>>;
-  saveTopology: (topology: GeneratedTopology, delta: TopologyOverrideDelta) => void;
+  saveTopology: (topology: GeneratedTopology, delta: TopologyOverrideDelta) => Promise<boolean>;
   lifecycleOverrides: Record<string, EventLifecycleOverride>;
   setEventEnded: (eventId: string, ended: boolean) => void;
   setEventDeleted: (eventId: string, deleted: boolean) => void;
@@ -98,6 +103,13 @@ export type EventLifecycleOverride = {
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
 const lifecycleKey = 'headend-studio:topology:event-lifecycle:v1';
+type SharedWorkspaceState = {
+  revision: number;
+  updatedAt: string;
+  lifecycle: EventLifecycleOverride[];
+  tombstones: Array<{ eventId: string; identityKey: string | null }>;
+  overrides: Array<{ eventId: string; identityKey: string; delta: TopologyOverrideDelta }>;
+};
 
 export function TopologyWorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [events, setEvents] = useState<Event[]>(mockEvents);
@@ -123,6 +135,11 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   const [savedTopologies, setSavedTopologies] = useState<Record<string, TopologyOverrideDelta | GeneratedTopology>>({});
   const [lifecycleOverrides, setLifecycleOverrides] = useState<Record<string, EventLifecycleOverride>>({});
   const [inventory, setInventory] = useState<DeviceInventoryEntry[]>([]);
+  const [workspaceRevision, setWorkspaceRevision] = useState(0);
+  const [workspaceUpdatedAt, setWorkspaceUpdatedAt] = useState<string>();
+  const [workspaceSyncStatus, setWorkspaceSyncStatus] = useState<'loading' | 'ready' | 'stale' | 'unavailable' | 'conflict'>('loading');
+  const [workspaceRefreshMs, setWorkspaceRefreshMs] = useState(5_000);
+  const workspaceRevisionRef = useRef(0);
   const generatedTopologies = useMemo(
     () => visibleEventsForSite(events).map((event) => {
       const topology = generateTopology(event, new Date(0).toISOString(), inventory);
@@ -176,6 +193,43 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
       active = false;
     };
   }, []);
+
+  const applySharedWorkspace = useCallback((state: SharedWorkspaceState) => {
+    if (state.revision < workspaceRevisionRef.current) return false;
+    workspaceRevisionRef.current = state.revision;
+    setWorkspaceRevision(state.revision);
+    setWorkspaceUpdatedAt(state.updatedAt);
+    setLifecycleOverrides(Object.fromEntries(state.lifecycle.map((item) => [item.eventId, item])));
+    setSavedTopologies(Object.fromEntries(state.overrides.flatMap((item) => [
+      [item.eventId, item.delta],
+      [`identity:${item.identityKey}`, item.delta],
+    ])));
+    setWorkspaceSyncStatus('ready');
+    return true;
+  }, []);
+
+  const refreshWorkspace = useCallback(async () => {
+    try {
+      const response = await fetch('/api/topology/workspace', { cache: 'no-store' });
+      if (!response.ok) throw new Error(`WORKSPACE_${response.status}`);
+      const result = await response.json() as { state: SharedWorkspaceState; refreshMs?: number };
+      if (result.refreshMs) setWorkspaceRefreshMs(result.refreshMs);
+      applySharedWorkspace(result.state);
+    } catch {
+      setWorkspaceSyncStatus((current) => current === 'ready' ? 'stale' : 'unavailable');
+    }
+  }, [applySharedWorkspace]);
+
+  useEffect(() => {
+    void refreshWorkspace();
+    const timer = window.setInterval(() => void refreshWorkspace(), workspaceRefreshMs);
+    const onFocus = () => void refreshWorkspace();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [refreshWorkspace, workspaceRefreshMs]);
 
   useEffect(() => {
     const stored = window.localStorage.getItem('headend-studio:topology:overrides:v2')
@@ -239,41 +293,87 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
     }
   }, []);
 
-  const saveTopology = (topology: GeneratedTopology, delta: TopologyOverrideDelta) => {
-    setSavedTopologies((current) => {
-      const next = {
-        ...current,
-        [topology.eventId]: delta,
-        ...(topology.eventIdentityKey ? { [`identity:${topology.eventIdentityKey}`]: delta } : {}),
-      };
-      window.localStorage.setItem('headend-studio:topology:overrides:v2', JSON.stringify(next));
-      window.localStorage.removeItem('headend-studio:topology:saved-topologies:v1');
-      return next;
-    });
+  const saveTopology = async (topology: GeneratedTopology, delta: TopologyOverrideDelta) => {
+    const expectedRevision = workspaceRevisionRef.current;
+    const response = await fetch('/api/topology/workspace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        expectedRevision,
+        mutation: { type: 'override', eventId: topology.eventId, identityKey: topology.eventIdentityKey ?? '', delta },
+      }),
+    }).catch(() => undefined);
+    if (!response) {
+      setWorkspaceSyncStatus('stale');
+      return false;
+    }
+    const result = await response.json() as { state: SharedWorkspaceState; code?: string };
+    if (response.status === 409) {
+      setWorkspaceSyncStatus('conflict');
+      if (result.state) applySharedWorkspace(result.state);
+      return false;
+    }
+    if (!response.ok || !result.state) {
+      setWorkspaceSyncStatus('unavailable');
+      return false;
+    }
+    applySharedWorkspace(result.state);
+    return true;
   };
 
   const updateLifecycle = (eventId: string, status: EventLifecycleOverride['status']) => {
-    setLifecycleOverrides((current) => {
-      const next = {
-        ...current,
-        [eventId]: {
+    void fetch('/api/topology/workspace', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        expectedRevision: workspaceRevision,
+        mutation: {
+          type: 'lifecycle',
           eventId,
           identityKey: events.find((event) => event.id === eventId)?.identityKey,
+          checklistDate: events.find((event) => event.id === eventId)?.checklistDate,
           status,
-          updatedAt: new Date().toISOString(),
         },
-      };
-      window.localStorage.setItem(lifecycleKey, JSON.stringify(Object.values(next)));
-      return next;
-    });
+      }),
+    }).then(async (response) => {
+      const result = await response.json() as { state: SharedWorkspaceState };
+      if (response.status === 409) {
+        setWorkspaceSyncStatus('conflict');
+        applySharedWorkspace(result.state);
+        return;
+      }
+      if (!response.ok) throw new Error('WORKSPACE_LIFECYCLE_FAILED');
+      applySharedWorkspace(result.state);
+    }).catch(() => setWorkspaceSyncStatus('stale'));
   };
   const setEventEnded = (eventId: string, ended: boolean) =>
     updateLifecycle(eventId, ended ? 'ended' : 'active');
   const setEventDeleted = (eventId: string, deleted: boolean) =>
     updateLifecycle(eventId, deleted ? 'deleted' : 'active');
+  const importLocalWorkspace = async () => {
+    if (!window.confirm('Import lifecycle state from this browser into the server? Existing server entries are retained.')) return;
+    const storedLifecycle = window.localStorage.getItem(lifecycleKey);
+    const storedOverrides = window.localStorage.getItem('headend-studio:topology:overrides:v2');
+    const response = await fetch('/api/topology/workspace/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        expectedRevision: workspaceRevision,
+        lifecycle: storedLifecycle ? JSON.parse(storedLifecycle) : [],
+        overrides: storedOverrides ? JSON.parse(storedOverrides) : {},
+      }),
+    });
+    const result = await response.json() as { state: SharedWorkspaceState };
+    if (!response.ok) {
+      setWorkspaceSyncStatus(response.status === 409 ? 'conflict' : 'unavailable');
+      if (result.state) applySharedWorkspace(result.state);
+      return;
+    }
+    applySharedWorkspace(result.state);
+  };
 
   return (
-    <WorkspaceContext.Provider value={{ events, setEvents, topologies, alarms, health, scenario, setScenario, selectedEventId, setSelectedEventId, saveTopology, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig }}>
+    <WorkspaceContext.Provider value={{ workspaceRevision, workspaceUpdatedAt, workspaceSyncStatus, refreshWorkspace, importLocalWorkspace, events, setEvents, topologies, alarms, health, scenario, setScenario, selectedEventId, setSelectedEventId, saveTopology, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig }}>
       {children}
     </WorkspaceContext.Provider>
   );

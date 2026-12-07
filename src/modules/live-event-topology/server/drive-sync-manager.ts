@@ -55,6 +55,7 @@ export class DriveSyncManager {
   private timer?: ReturnType<typeof setInterval>;
   private failureCount = 0;
   private activeEventIds = new Set<string>();
+  private workspaceBootstrap?: Promise<void>;
   private status: DriveSyncStatus = {
     status: driveConfigurationStatus().configured ? 'idle' : 'not-configured',
     storage: 'in-memory',
@@ -106,6 +107,11 @@ export class DriveSyncManager {
 
   start() {
     if (this.timer || !(this.options.isConfigured?.() ?? driveConfigurationStatus().configured)) return;
+    if (!this.configuration && process.env.HEADEND_WORKSPACE_STATE_DIR && !this.workspaceBootstrap) {
+      this.workspaceBootstrap = this.loadWorkspaceConfiguration();
+      void this.workspaceBootstrap.then(() => this.start());
+      return;
+    }
     if (!this.configuration) {
       const fileId = process.env.HEADEND_DRIVE_DEFAULT_FILE_ID || [...allowedDriveFileIds()][0];
       const now = this.options.now();
@@ -122,6 +128,13 @@ export class DriveSyncManager {
     }, Math.min(this.options.intervalMs, 30_000));
     this.timer.unref?.();
     void this.sync('scheduled').catch(() => undefined);
+  }
+
+  private async loadWorkspaceConfiguration() {
+    const { sharedWorkspaceService } = await import('../../shared-workspace/server/runtime');
+    const state = await sharedWorkspaceService().read();
+    const source = state.sourceConfiguration;
+    if (source) this.configure(source);
   }
 
   async sync(trigger: 'manual' | 'scheduled' = 'manual'): Promise<DriveSyncResult> {
@@ -154,11 +167,22 @@ export class DriveSyncManager {
       ]);
       const previousEvents = this.record?.snapshot.events ?? [];
       const reconciled = reconcileEvents(previousEvents, result.snapshot.events);
+      let activeState = this.activeEventIds;
+      let tombstones = new Set<string>();
+      if (process.env.HEADEND_WORKSPACE_STATE_DIR) {
+        const { sharedWorkspaceService } = await import('../../shared-workspace/server/runtime');
+        const workspace = await sharedWorkspaceService().read();
+        activeState = new Set(workspace.lifecycle.filter((entry) => entry.status === 'active').map((entry) => entry.eventId));
+        tombstones = new Set(workspace.tombstones.flatMap((entry) => [
+          entry.eventId,
+          ...(entry.identityKey ? [entry.identityKey] : []),
+        ]));
+      }
       const retained = retainRollingEvents(
-        reconciled,
+        reconciled.filter((event) => !tombstones.has(event.id) && !tombstones.has(event.identityKey)),
         this.options.now(),
         process.env.HEADEND_DRIVE_OPERATIONAL_CUTOFF || DEFAULT_OPERATIONAL_CUTOFF,
-        this.activeEventIds,
+        activeState,
       );
       const snapshot = { ...result.snapshot, events: retained, loadedAt: startedAt };
       const record: ChecklistSnapshotRecord = {

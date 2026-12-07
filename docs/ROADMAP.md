@@ -154,12 +154,23 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 - Tách Resolved physical khỏi classification coverage; giữ alias owner-driven trong R5 deferred.
 - Chuẩn bị NEA channel provider interface; channel discovery/association thật và polling vẫn thuộc Phase 6D.5.
 
-### Phase 6D.2 - Shared Internal Workspace State (technical debt)
+### Phase 6D.2b - Shared Internal Workspace State (Accepted)
 
 - Di chuyển canonical workspace state lên internal server để nhiều client đọc cùng snapshot nhất quán.
 - Đồng bộ Event lifecycle, End/Restore/Delete và manual topology overrides giữa các client; không để local browser storage là nguồn chuẩn duy nhất.
 - Persist canonical Drive source configuration theo tháng khi Admin đổi Checklist; cấu hình không chứa credential hoặc raw workbook.
 - Không database. State chỉ giữ JSON metadata/config/lifecycle/overrides tối thiểu trong RAM/process storage nội bộ và duy trì retention 2 operational days theo policy Phase 6C.3b.
+
+### Phase 6D.2a - Monitoring Core Framework (Accepted)
+
+- Domain đa chiều, provider contracts, policy 31 continuous/20 event-driven, scheduler, latest-state cache, normalization và safe Monitoring API.
+- Fake provider/test-only runtime; real TITAN/PILOT/NEA connectors, polling và Monitoring UI integration vẫn deferred.
+
+### Phase 6D.2c - Monitoring UI Integration (Accepted)
+
+- Shared monitoring client, Inventory/Topology/Inspector integration và read-only engine status.
+- Unknown/No Data presentation với real polling disabled; protected editor draft và topology graph không reset bởi monitoring refresh.
+- Real TITAN/PILOT/NEA connectors vẫn thuộc Phase tiếp theo.
 
 ### Phase 6E - Read-only Google source integration
 

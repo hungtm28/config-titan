@@ -1,5 +1,23 @@
 # Nhật ký thay đổi và baseline
 
+## Phase 6D.2c — Monitoring UI Integration (Accepted)
+
+- Thêm Monitoring Client provider dùng một request 5s/single-flight, giữ last-valid state khi lỗi, timeout/unauthorized handling và cleanup khi unmount.
+- `/device-inventory`, Monitoring Wall node và Inspector hiển thị Reachability/Health/Workload/Freshness/CPU/RAM/Temperature/Jobs dưới dạng Unknown/No Data khi polling disabled; không suy Checklist Job thành running Job.
+- Topology Settings hiển thị engine status; monitoring state không reset React Flow layout/editor draft và không kế thừa state cho KUMO/Nimble/NEA LogicalGroup.
+
+## Phase 6D.2b — Shared Workspace State (Accepted)
+
+- Chuyển lifecycle/tombstone/manual override/Drive source lên canonical server JSON state ngoài repository với revision/CAS, atomic write, schema/corruption protection và serialized updates.
+- Browser dùng lightweight revision refresh, conflict/error states và Operator/Admin migration từ LocalStorage; không fallback LocalStorage khi server unavailable.
+- Retention theo operational day, tombstone chống reappearance, restart source recovery qua allowlist và Monitoring Core đọc canonical lifecycle để giữ event-driven eligibility đúng.
+
+## Phase 6D.2a — Monitoring Core Framework (Accepted)
+
+- Thêm monitoring domain đa chiều, provider contracts, policy engine 31 continuous/20 event-driven, in-memory latest-state cache và deterministic normalization.
+- Thêm scheduler singleton with single-flight, bounded concurrency, timeout/cancellation, limited retry/backoff+jitter, provider throttling boundary và graceful shutdown. Real connector không được bật.
+- Thêm read-only Monitoring API projection, fake provider và regression cho freshness, failure isolation, multi-event dedupe và no-fake-data semantics.
+
 ## Phase 6D.1b — Deterministic Resolver Enhancement (Accepted)
 
 - Cross-site HCM Transcoder Backup chỉ được resolve khi suffix/address verified, branch/column là Backup và có đúng một candidate; chỉ override inherited Event Site, không override explicit Device Site conflict.

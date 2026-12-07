@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { DeviceInventoryEntry } from '../domain/models';
+import { monitoringProjectionForNode, useMonitoringClient } from '../../monitoring-core/ui/monitoring-provider';
 
 type RelatedEvent = { eventId: string; title: string; checklistDate: string; jobs: string[] };
 type InventoryResponse = {
@@ -48,6 +49,7 @@ type InventoryResponse = {
 };
 
 export function InventoryWorkspace() {
+  const monitoring = useMonitoringClient();
   const [data, setData] = useState<InventoryResponse>();
   const [authorized, setAuthorized] = useState<boolean>();
   const [search, setSearch] = useState('');
@@ -86,6 +88,7 @@ export function InventoryWorkspace() {
       && (family === 'all' || device.productFamily === family);
   }), [block, devices, family, search, site]);
   const selected = devices.find((device) => device.id === selectedId);
+  const selectedMonitoring = monitoringProjectionForNode(selected?.id, monitoring.byDevice);
   const related = selected ? data?.related?.[selected.id] ?? [] : [];
 
   return (
@@ -115,6 +118,11 @@ export function InventoryWorkspace() {
             <Metric label="Total devices" value={data?.counts?.total ?? 0} />
             <Metric label="HN devices" value={data?.counts?.hn ?? 0} />
             <Metric label="HCM shared devices" value={data?.counts?.hcm ?? 0} />
+          </div>
+          <div className="rounded border bg-card/50 p-3 text-xs text-muted-foreground">
+            Monitoring client: <b className="text-foreground">{monitoring.status}</b>
+            {' · '}Last update: {monitoring.lastUpdatedAt ?? '—'}
+            {' · '}Real polling: {monitoring.engine?.realPollingEnabled ? 'Enabled' : 'Disabled'}
           </div>
           {data?.source === 'synthetic' && (
             <p className="rounded border border-cyan-500/30 bg-cyan-500/5 p-3 text-xs text-cyan-500">
@@ -197,7 +205,7 @@ export function InventoryWorkspace() {
             <Table containerClassName="max-h-[60vh]">
               <TableHeader><TableRow>
                 <TableHead>Device</TableHead><TableHead>Management IP</TableHead><TableHead>Site / Block</TableHead>
-                <TableHead>Product</TableHead><TableHead>Software</TableHead><TableHead>Monitoring</TableHead><TableHead>Discovery</TableHead>
+                <TableHead>Product</TableHead><TableHead>Reachability / Health</TableHead><TableHead>Workload / Freshness</TableHead><TableHead>Monitoring</TableHead><TableHead>Discovery</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {filtered.map((device) => (
@@ -206,7 +214,8 @@ export function InventoryWorkspace() {
                     <TableCell className="font-mono text-xs">{device.managementAddress ?? 'Unknown'}</TableCell>
                     <TableCell>{device.site} · {device.block}</TableCell>
                     <TableCell>{device.productFamily}</TableCell>
-                    <TableCell>{device.softwareVersion ?? 'Unknown'}</TableCell>
+                    <TableCell>{monitoring.byDevice.get(device.id)?.reachability ?? 'unknown'} / {monitoring.byDevice.get(device.id)?.health ?? 'unknown'}</TableCell>
+                    <TableCell>{monitoring.byDevice.get(device.id)?.workload ?? 'unknown'} / {monitoring.byDevice.get(device.id)?.freshness ?? 'no-data'}</TableCell>
                     <TableCell><Badge variant="outline">{device.monitoringScope}</Badge></TableCell>
                     <TableCell>{device.discoveryState}</TableCell>
                   </TableRow>
@@ -228,6 +237,11 @@ export function InventoryWorkspace() {
                   <dt className="text-muted-foreground">Provider</dt><dd>{selected.monitoringProvider ?? 'Not assigned'} / {selected.monitoringScope}</dd>
                   <dt className="text-muted-foreground">Capabilities</dt><dd>{selected.capabilities.join(', ') || 'Unknown'}</dd>
                   <dt className="text-muted-foreground">Discovery</dt><dd>{selected.discoveryState} · {selected.lastDiscoveredAt ?? 'Never discovered'}</dd>
+                  <dt className="text-muted-foreground">Monitoring</dt><dd>{selectedMonitoring?.reachability ?? 'unknown'} · {selectedMonitoring?.health ?? 'unknown'} · {selectedMonitoring?.workload ?? 'unknown'}</dd>
+                  <dt className="text-muted-foreground">Freshness</dt><dd>{selectedMonitoring?.freshness ?? 'no-data'} · {selectedMonitoring?.updatedAt ?? 'No observation'}</dd>
+                  <dt className="text-muted-foreground">CPU / RAM</dt><dd>{selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu?.utilizationPercent ?? '—'} / {selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.utilizationPercent ?? '—'}</dd>
+                  <dt className="text-muted-foreground">Temperature</dt><dd>{selectedMonitoring?.capabilities.temperature?.observation?.metrics?.temperature?.[0]?.celsius ?? '—'}</dd>
+                  <dt className="text-muted-foreground">Running Jobs</dt><dd>{selectedMonitoring?.capabilities.resources?.observation?.metrics?.workload?.runningJobCount ?? '—'}</dd>
                 </dl>
               </div>
               <div>
