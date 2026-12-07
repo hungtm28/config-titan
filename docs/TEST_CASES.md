@@ -239,6 +239,26 @@ Synthetic `Business:` tests bao phủ root object/array, đa Job, Job thứ hai 
 
 Automated `Business:` coverage mới nằm trong `drive-sync-phase6c3b.test.mjs`; các provider/role tests hiện có tiếp tục kiểm tra unchanged metadata, metadata validation và role boundary.
 
+## Phase 6D.3b — TITAN Live Single Device Connector
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| TL-01 | Real polling flag không bật hoặc config thiếu | Provider không được tạo; không gửi request; UI giữ No Data/Unknown. |
+| TL-02 | Allowlist có device khác/thiếu `hn-transcoder-191` | Configuration bị từ chối; không fallback theo suffix/subnet. |
+| TL-03 | Base URL không khớp management address từ private inventory | Provider bị từ chối. |
+| TL-04 | TLS verification bị cấu hình tắt | Provider bị từ chối. |
+| TL-05 | 401/403, 404, invalid JSON/schema, timeout | Error được phân loại; credential/raw response không lộ; last-valid state được giữ. |
+| TL-06 | Missing CPU/RAM | Giá trị giữ null/dash; không chuyển thành zero. |
+| TL-07 | Service configured nhưng Stopped/Offline | Không được tính Running Job. |
+| TL-08 | Unknown alarm severity/input-output status | Không suy thành critical/healthy; giữ semantics conservative. |
+| TL-09 | Single in-flight provider observation | Scheduler single-flight/concurrency 1, không request theo browser/Event/node. |
+| TL-10 | Other provider/device failure | Failure isolation; 50 device còn lại giữ policy/state hiện có. |
+| TL-11 | Live single-device UAT | Đối chiếu version/CPU/RAM/jobs/alarms/input-output với giao diện thiết bị, GET-only, không control state. |
+
+Automated synthetic coverage nằm trong `monitoring-core.test.mjs`. TL-11 là
+blocker chờ owner cấu hình base URL và Basic-auth credential trên server local;
+không được mô phỏng thành PASS khi chưa có cấu hình.
+
 ## Phase 6D.1 — Device Inventory & Resolver
 
 | ID | Kịch bản | Kết quả mong đợi |

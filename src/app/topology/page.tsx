@@ -315,10 +315,12 @@ export default function TopologyMonitoringPage() {
                     <p>Reachability<br /><b>{selectedMonitoring?.reachability ?? 'unknown'}</b></p>
                     <p>Health<br /><b>{selectedMonitoring?.health ?? 'unknown'}</b></p>
                     <p>Workload<br /><b>{selectedMonitoring?.workload ?? 'unknown'}</b></p>
-                    <p>Running Jobs<br /><b>{selectedMonitoring?.capabilities.resources?.observation?.metrics?.workload?.runningJobCount ?? '—'}</b></p>
+                    <p>Running Jobs<br /><b>{selectedMonitoring?.capabilities.jobs?.observation?.metrics?.workload?.runningJobCount ?? '—'}</b></p>
+                    <p>Provider<br /><b>{selectedMonitoring?.capabilities.identity?.observation?.providerId ?? 'No data'}</b></p>
+                    <p>Version<br /><b>{selectedMonitoring?.capabilities.identity?.observation?.identity?.softwareVersion ?? '—'}</b></p>
                     <p className="col-span-2">Last observation<br /><b>{selectedMonitoring?.updatedAt ?? 'No observation'}</b></p>
                   </div>
-                  <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3 text-amber-500">Monitoring client: {monitoring.status}. Không polling thiết bị thật trong phase này.</div>
+                  <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3 text-amber-500">Monitoring client: {monitoring.status}. Real polling: {monitoring.engine?.realPollingEnabled ? 'enabled' : 'disabled'}.</div>
                 </>
               ) : <p className="py-8 text-center text-muted-foreground">Chọn node hoặc link để xem chi tiết.</p>}
             </div>

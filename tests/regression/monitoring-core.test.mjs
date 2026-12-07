@@ -7,6 +7,10 @@ import { normalizeObservation, inferWorkload } from '../../src/modules/monitorin
 import { PollingScheduler } from '../../src/modules/monitoring-core/application/scheduler.ts';
 import { FakeMonitoringProvider } from '../../src/modules/monitoring-core/adapters/fake-provider.ts';
 import { mergeMonitoringResponse, physicalMonitoringProjection, presentMetric } from '../../src/modules/monitoring-core/application/presentation.ts';
+import { titanLiveConfiguration } from '../../src/modules/monitoring-core/adapters/titan-live/configuration.ts';
+import { normalizeTitanObservation } from '../../src/modules/monitoring-core/adapters/titan-live/normalization.ts';
+import { TitanLiveHttpTransport } from '../../src/modules/monitoring-core/adapters/titan-live/transport.ts';
+import { z } from 'zod';
 
 const inventory = syntheticInventory().devices;
 const nowIso = '2026-12-07T10:00:00.000Z';
@@ -202,4 +206,84 @@ test('Business: logical and physical-only nodes never inherit monitoring state',
   assert.equal(physicalMonitoringProjection('nea:1', 'logical-group', map), undefined);
   assert.equal(physicalMonitoringProjection('kumo:1', 'physical-only', map), undefined);
   assert.equal(physicalMonitoringProjection('physical:1', 'resolved', map), undefined);
+});
+
+test('Business: TITAN Live configuration is disabled by default and allowlist is strict', () => {
+  assert.equal(titanLiveConfiguration({}).configured, false);
+  const base = {
+    HEADEND_MONITORING_REAL_POLLING_ENABLED: '1',
+    HEADEND_TITAN_LIVE_BASE_URL: 'https://example.invalid',
+    HEADEND_TITAN_LIVE_USERNAME: 'test-user',
+    HEADEND_TITAN_LIVE_PASSWORD: 'redacted',
+  };
+  assert.equal(titanLiveConfiguration({ ...base, HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS: 'hn-transcoder-191' }).configured, true);
+  assert.equal(titanLiveConfiguration({ ...base, HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS: 'hn-transcoder-191' }, '192.0.2.10').configured, false);
+  assert.equal(titanLiveConfiguration({ ...base, HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS: 'hn-transcoder-191,another-device' }).configured, false);
+  assert.equal(titanLiveConfiguration({ ...base, HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS: 'hn-transcoder-191', HEADEND_TITAN_LIVE_TLS_VERIFY: '0' }).configured, false);
+});
+
+test('Business: TITAN Live transport handles auth, schema and endpoint errors without exposing credentials', async () => {
+  const device = {
+    deviceId: 'hn-transcoder-191',
+    baseUrl: 'https://example.invalid',
+    username: 'private-user',
+    password: 'private-password',
+    timeoutMs: 10_000,
+  };
+  const schema = z.object({ value: z.number() });
+  await assert.rejects(
+    new TitanLiveHttpTransport(device, async () => new Response('', { status: 401 })).get('/test', schema),
+    (error) => error.message === 'PROVIDER_AUTH_ERROR' && !error.message.includes('private-user'),
+  );
+  await assert.rejects(
+    new TitanLiveHttpTransport(device, async () => new Response('{bad', { status: 200, headers: { 'content-type': 'application/json' } })).get('/test', schema),
+    (error) => error.message === 'PROVIDER_SCHEMA_ERROR',
+  );
+  await assert.rejects(
+    new TitanLiveHttpTransport(device, async () => new Response('', { status: 404 })).get('/test', schema),
+    (error) => error.message === 'PROVIDER_ENDPOINT_UNSUPPORTED',
+  );
+});
+
+test('Business: TITAN Live normalization preserves missing metrics and configured versus running jobs', () => {
+  const normalized = normalizeTitanObservation('resources', {
+    deviceId: 'hn-transcoder-191',
+    observedAt: nowIso,
+    cpu: {},
+    memory: {},
+  });
+  assert.equal(normalized.metrics.cpu, null);
+  assert.equal(normalized.metrics.memory, null);
+  const jobs = normalizeTitanObservation('jobs', {
+    deviceId: 'hn-transcoder-191',
+    observedAt: nowIso,
+    services: [{ UID: 'service-1', Name: 'Configured service' }],
+    states: [{ UID: 'service-1', ServiceState: { State: 'Stopped' } }],
+    monitoring: [{ UID: 'service-1', Name: 'Configured service', Monitoring: 'Offline' }],
+  });
+  assert.equal(jobs.jobs[0].state, 'idle');
+  assert.equal(jobs.workload, 'idle');
+  assert.equal(jobs.metrics.workload.runningJobCount, 0);
+});
+
+test('Business: TITAN Live normalization keeps unverified alarm severity and input state conservative', () => {
+  const alarms = normalizeTitanObservation('alarms', {
+    deviceId: 'hn-transcoder-191',
+    observedAt: nowIso,
+    alarmCount: 1,
+    alarms: [{
+      UID: 'alarm-1',
+      Type: 'log',
+      Dates: { Start: nowIso },
+      Name: 'Synthetic alarm',
+      Description: '',
+    }],
+  });
+  assert.equal(alarms.alarms[0].severity, 'warning');
+  const inputOutput = normalizeTitanObservation('input-output', {
+    deviceId: 'hn-transcoder-191',
+    observedAt: nowIso,
+    states: [{ UID: 'service-1', ServiceState: { MainInputStatus: [99], MainOutputStatus: [[99]] } }],
+  });
+  assert.equal(inputOutput.health, 'unknown');
 });

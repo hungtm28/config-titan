@@ -1,5 +1,21 @@
 # Nhật ký thay đổi và baseline
 
+## Phase 6D.3b — Windows Server Deployment Preparation
+
+- Thêm PowerShell release kit cho deploy/start/stop/update/rollback; `app` là junction tới immutable release, `data/config/logs` không nằm trong release.
+- Thêm runtime environment example không chứa development credential/inventory, giữ real polling disabled, TITAN allowlist một thiết bị và TLS verification bắt buộc.
+- Ghi thiết kế Windows Service độc lập RDP/login, localhost-only, một process/Monitoring Engine, và quy trình one-shot GET-only validation trên Server Control.
+- Không deployment, firewall, credential copy, device call, Vercel, commit hoặc push.
+- **Accepted:** lifecycle, recovery, PowerShell 5.1 and Node.js 26.14.0 validation passed. TITAN 191 live validation remains Pending.
+
+## Phase 6D.3b — TITAN Live Single Device Connector (Implementation, live validation blocked)
+
+- Thêm server-only TITAN Live adapter với transport Basic Auth GET-only, strict allowlist/config validation, Zod response validators và normalization tương thích Monitoring Core.
+- Provider chỉ được phép dùng `hn-transcoder-191`; base URL hostname phải khớp management address từ private inventory và TLS verification không được tắt. Raw response, credential và internal URL không được trả về browser hoặc ghi log.
+- Tái sử dụng scheduler/cache hiện có với concurrency 1, real polling mặc định disabled và startup initialization qua Next instrumentation. Monitoring API/UI tiếp tục là read-only cache projection.
+- Inventory/Topology Inspector hiển thị observed provider, discovered version, Jobs và alarm từ capability observation riêng; không đổi 50 thiết bị còn lại. Live device validation chưa thực hiện vì local server chưa có TITAN base URL/credential configuration.
+- **Implementation Accepted.** TITAN 191 live validation is Pending.
+
 ## Phase 6D.2c — Monitoring UI Integration (Accepted)
 
 - Thêm Monitoring Client provider dùng một request 5s/single-flight, giữ last-valid state khi lỗi, timeout/unauthorized handling và cleanup khi unmount.

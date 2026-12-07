@@ -44,3 +44,33 @@ All variables are server-only and must not use a `NEXT_PUBLIC_` prefix.
 - No database is used.
 
 Temperature, TITAN Edge Direct API and Grafana Temperature remain deferred.
+
+## TITAN Live single-device profile
+
+Phase 6D.3b adds a server-only, GET-only provider for the explicit device
+`hn-transcoder-191`. The provider is not created until real polling is
+explicitly enabled and every required server variable is present:
+
+```text
+HEADEND_MONITORING_REAL_POLLING_ENABLED=1
+HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS=hn-transcoder-191
+HEADEND_TITAN_LIVE_BASE_URL=<server-only URL>
+HEADEND_TITAN_LIVE_USERNAME=<server-only Basic username>
+HEADEND_TITAN_LIVE_PASSWORD=<server-only Basic password>
+HEADEND_TITAN_LIVE_TLS_VERIFY=1
+HEADEND_TITAN_LIVE_TIMEOUT_MS=10000
+```
+
+The base URL hostname must equal the management address resolved from the
+private inventory. Any other allowlist, a URL containing credentials/query/
+fragment, an inventory mismatch, or `HEADEND_TITAN_LIVE_TLS_VERIFY=0` blocks
+provider creation. The URL and credentials must not be copied into tracked
+source, client responses, documentation, or logs.
+
+TITAN Live initialization runs at server startup, uses the existing Monitoring
+Core scheduler/cache, starts with concurrency 1, and remains disabled by
+default. Provider requests are Basic-authenticated GET operations only.
+Version, system status, CPU, memory, services, monitoring state, alarm count and
+active alarms are separately validated before normalization. No control,
+restart, update, start/stop, blackout, POST, PUT, PATCH or DELETE endpoint is
+used.

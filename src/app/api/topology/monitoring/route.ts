@@ -7,7 +7,6 @@ export async function GET(request: Request) {
   return NextResponse.json({
     ok: true,
     source: 'monitoring-core',
-    realDevicePolling: false,
     refreshMs: positiveNumber(process.env.HEADEND_MONITORING_UI_REFRESH_MS, 5_000),
     ...(await monitoringRuntime().status()),
   });

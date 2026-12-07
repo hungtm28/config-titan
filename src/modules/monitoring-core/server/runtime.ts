@@ -6,10 +6,13 @@ import { driveSyncManager } from '../../live-event-topology/server/drive-sync-ma
 import { buildMonitoringPolicies, defaultIntervals, type ActiveDeviceAllocation } from '../application/policy';
 import { PollingScheduler } from '../application/scheduler';
 import { MonitoringStateCache } from '../application/state-cache';
+import { titanLiveConfiguration } from '../adapters/titan-live/configuration';
+import { TitanLiveMonitoringProvider } from '../adapters/titan-live/provider';
 
 export class MonitoringRuntime {
   private scheduler: PollingScheduler | undefined;
   private startedAt: string | null = null;
+  private providerCount = 0;
 
   async refreshPolicies() {
     const inventoryResult = await loadDeviceInventory();
@@ -51,10 +54,18 @@ export class MonitoringRuntime {
       'input-output': numberEnv('HEADEND_MONITORING_INPUT_OUTPUT_MS', defaultIntervals['input-output']),
       identity: numberEnv('HEADEND_MONITORING_IDENTITY_MS', defaultIntervals.identity),
     };
-    const policies = buildMonitoringPolicies(inventoryResult.document.devices, active, intervals);
-    this.scheduler ??= new PollingScheduler(new Map(), new MonitoringStateCache(), {
+    const titanDevice = inventoryResult.document.devices.find((device) => device.id === 'hn-transcoder-191');
+    const titanConfiguration = this.titanConfiguration(titanDevice?.managementAddress);
+    const providers = this.createProviders(titanConfiguration);
+    this.providerCount = providers.size;
+    const policies = buildMonitoringPolicies(inventoryResult.document.devices, active, intervals).map((policy) =>
+      policy.deviceId === 'hn-transcoder-191' && titanConfiguration.configured
+        ? { ...policy, providerId: 'titan-live' }
+        : policy,
+    );
+    this.scheduler ??= new PollingScheduler(providers, new MonitoringStateCache(), {
       now: () => Date.now(),
-      concurrency: numberEnv('HEADEND_MONITORING_CONCURRENCY', 4),
+      concurrency: providers.has('titan-live') ? 1 : numberEnv('HEADEND_MONITORING_CONCURRENCY', 4),
       timeoutMs: numberEnv('HEADEND_MONITORING_TIMEOUT_MS', 10_000),
       maxRetries: numberEnv('HEADEND_MONITORING_MAX_RETRIES', 3),
       baseBackoffMs: numberEnv('HEADEND_MONITORING_BASE_BACKOFF_MS', 1_000),
@@ -78,7 +89,7 @@ export class MonitoringRuntime {
       realPollingEnabled: process.env.HEADEND_MONITORING_REAL_POLLING_ENABLED === '1',
       running: this.startedAt !== null,
       startedAt: this.startedAt,
-      providerCount: 0,
+      providerCount: this.providerCount,
       taskCount: this.scheduler?.taskCount() ?? 0,
       policies: policy.configured ? {
         continuous: policy.continuous,
@@ -92,6 +103,27 @@ export class MonitoringRuntime {
   startWithFakeProviders() {
     if (!this.scheduler || process.env.HEADEND_MONITORING_REAL_POLLING_ENABLED === '1') return;
     this.startedAt = new Date().toISOString();
+  }
+
+  async startConfiguredPolling() {
+    if (process.env.HEADEND_MONITORING_REAL_POLLING_ENABLED !== '1') return false;
+    const configuration = this.titanConfiguration();
+    if (!configuration.configured) return false;
+    await this.refreshPolicies();
+    if (!this.scheduler || this.providerCount !== 1) return false;
+    this.scheduler.start();
+    this.startedAt = new Date().toISOString();
+    return true;
+  }
+
+  private titanConfiguration(expectedManagementAddress?: string | null) {
+    return titanLiveConfiguration(process.env, expectedManagementAddress);
+  }
+
+  private createProviders(configuration = this.titanConfiguration()) {
+    return new Map(configuration.configured
+      ? [['titan-live', new TitanLiveMonitoringProvider(configuration.device)] as const]
+      : []);
   }
 
   stop() {

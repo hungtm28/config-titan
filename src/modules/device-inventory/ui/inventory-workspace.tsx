@@ -235,13 +235,16 @@ export function InventoryWorkspace() {
                   <dt className="text-muted-foreground">Management port</dt><dd>{selected.managementPort ?? 'Unknown'}</dd>
                   <dt className="text-muted-foreground">Model / firmware</dt><dd>{selected.model ?? 'Unknown'} · {selected.firmwareVersion ?? 'Unknown'}</dd>
                   <dt className="text-muted-foreground">Provider</dt><dd>{selected.monitoringProvider ?? 'Not assigned'} / {selected.monitoringScope}</dd>
+                  <dt className="text-muted-foreground">Observed provider</dt><dd>{selectedMonitoring?.capabilities.identity?.observation?.providerId ?? 'No observation'}</dd>
+                  <dt className="text-muted-foreground">Software version</dt><dd>{selectedMonitoring?.capabilities.identity?.observation?.identity?.softwareVersion ?? 'Unknown'}</dd>
                   <dt className="text-muted-foreground">Capabilities</dt><dd>{selected.capabilities.join(', ') || 'Unknown'}</dd>
                   <dt className="text-muted-foreground">Discovery</dt><dd>{selected.discoveryState} · {selected.lastDiscoveredAt ?? 'Never discovered'}</dd>
                   <dt className="text-muted-foreground">Monitoring</dt><dd>{selectedMonitoring?.reachability ?? 'unknown'} · {selectedMonitoring?.health ?? 'unknown'} · {selectedMonitoring?.workload ?? 'unknown'}</dd>
                   <dt className="text-muted-foreground">Freshness</dt><dd>{selectedMonitoring?.freshness ?? 'no-data'} · {selectedMonitoring?.updatedAt ?? 'No observation'}</dd>
                   <dt className="text-muted-foreground">CPU / RAM</dt><dd>{selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu?.utilizationPercent ?? '—'} / {selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.utilizationPercent ?? '—'}</dd>
                   <dt className="text-muted-foreground">Temperature</dt><dd>{selectedMonitoring?.capabilities.temperature?.observation?.metrics?.temperature?.[0]?.celsius ?? '—'}</dd>
-                  <dt className="text-muted-foreground">Running Jobs</dt><dd>{selectedMonitoring?.capabilities.resources?.observation?.metrics?.workload?.runningJobCount ?? '—'}</dd>
+                  <dt className="text-muted-foreground">Running Jobs</dt><dd>{selectedMonitoring?.capabilities.jobs?.observation?.metrics?.workload?.runningJobCount ?? '—'}</dd>
+                  <dt className="text-muted-foreground">Active alarms</dt><dd>{selectedMonitoring?.capabilities.alarms?.observation?.alarms?.length ?? '—'}</dd>
                 </dl>
               </div>
               <div>

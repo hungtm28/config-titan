@@ -56,6 +56,10 @@ export interface DeviceObservation {
   jobs?: JobObservation[];
   channels?: ChannelObservation[];
   alarms?: AlarmObservation[];
+  identity?: {
+    softwareVersion: string | null;
+    productName: string | null;
+  };
 }
 
 export interface JobObservation {

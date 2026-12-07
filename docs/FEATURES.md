@@ -71,6 +71,17 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 - Monitoring client dùng một refresh 5 giây, single-flight, timeout và last-valid-on-error; không trigger API thiết bị thật.
 - Device Inventory hiển thị Reachability, Health, Workload, Freshness và optional CPU/RAM/Temperature/Running Jobs cùng resolver details.
 - Monitoring Wall dùng stable device ID cho compact node status; Inspector hiển thị provider-independent unknown metrics, alarm/workload/last observation/freshness khi available.
+
+## TITAN Live Single Device Provider — Phase 6D.3b
+
+- Có read-only TITAN Live provider server-only dành riêng cho
+  `hn-transcoder-191`; strict allowlist, inventory address match, Basic Auth,
+  timeout, schema validation và TLS verification bắt buộc.
+- Provider dùng scheduler/cache chung, hỗ trợ version, system status, CPU/RAM,
+  service state/monitoring và alarms. Job configured được tách khỏi job đang chạy;
+  missing/unknown không chuyển thành zero/healthy.
+- Real polling mặc định disabled. Khi config chưa đủ, provider không được tạo và
+  UI tiếp tục No Data/Unknown; không có request từ browser tới thiết bị.
 - KUMO, Nimble, NEA LogicalGroup và unresolved allocation không nhận monitoring state qua physical ID.
 - Settings hiển thị engine/policy/cache status nhưng không có control enable real polling.
 

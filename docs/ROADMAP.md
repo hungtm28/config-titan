@@ -172,6 +172,39 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 - Unknown/No Data presentation với real polling disabled; protected editor draft và topology graph không reset bởi monitoring refresh.
 - Real TITAN/PILOT/NEA connectors vẫn thuộc Phase tiếp theo.
 
+### Phase 6D.3a - TITAN Live API Discovery (Accepted)
+
+- Đã đối chiếu toàn bộ tài liệu REST API được chủ dự án cung cấp và lập capability matrix cho version, status, CPU, RAM, service/job, alarm, input/output và hardware sensor.
+- `hn-transcoder-191` đã được xác nhận theo canonical inventory identity; connector còn chưa được cấu hình hoặc đăng ký runtime.
+- Tất cả capability hiện là **Documented**, không phải live verified. Base path, Basic authentication group và response contract được ghi nhận; transport, unit status code, alarm severity và tương thích phiên bản thực tế còn cần Phase 6D.3b xác minh.
+- Không gửi request thiết bị, không bật polling, không triển khai connector HTTP và không thay đổi Monitoring Core.
+- Chi tiết tại [TITAN_LIVE_API_REFERENCE.md](TITAN_LIVE_API_REFERENCE.md) và [TITAN_LIVE_CONNECTOR_DESIGN.md](TITAN_LIVE_CONNECTOR_DESIGN.md).
+
+### Phase 6D.3b - TITAN Live Single Device Connector (Implementation Accepted)
+
+- Đã triển khai adapter read-only cho đúng một allowlisted device
+  `hn-transcoder-191`, gồm strict local configuration, GET-only transport,
+  response validators, auto version discovery và normalization vào Monitoring Core.
+- Tái sử dụng scheduler/cache hiện có, startup initialization, concurrency 1,
+  retry/backoff/timeout và UI observation projection.
+- Live validation đang bị chặn do server local chưa có TITAN base URL và
+  Basic-auth credential references. Real polling tiếp tục disabled.
+- PILOT, NEA, Grafana, Google Login, control API và các TITAN device khác
+  tiếp tục không nằm trong scope.
+
+### Phase 6D.3b - Windows Server Deployment Preparation (Accepted)
+
+- Thêm release-based PowerShell deployment kit với `deploy/start/stop/update/rollback`;
+  application, persistent data, server config và logs được tách ngoài release.
+- Thêm runtime environment template server-only và thiết kế Windows Service
+  chạy độc lập RDP/browser, bind ban đầu `127.0.0.1:3000`.
+- Live validation chỉ được chuẩn bị cho Server Control; development PC không gọi
+  device, firewall không được mở, TLS verification và real-polling-disabled vẫn
+  là bắt buộc.
+- TITAN 191 live validation remains Pending until Control Host base URL and
+  authentication are supplied by the owner.
+- Chi tiết tại [WINDOWS_SERVER_DEPLOYMENT.md](WINDOWS_SERVER_DEPLOYMENT.md).
+
 ### Phase 6E - Read-only Google source integration
 
 - Chọn auth model, owner, storage và policy before implementation.

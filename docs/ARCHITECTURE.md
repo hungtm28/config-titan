@@ -365,3 +365,20 @@ Checklist thực tế và editor cũ chưa được xác minh: Google Drive yêu
 - Monitoring projection keyed bằng canonical physical device ID được share giữa Inventory và Topology. React Flow graph/draft/workspace state độc lập khỏi monitoring refresh.
 - KUMO/Nimble/NEA LogicalGroup/Unresolved không lookup physical observation. Missing/unsupported/no-data giữ Unknown/dash, không Normal/zero.
 - Settings chỉ hiển thị engine/policy/cache read-only; không có start polling hay connector control.
+
+### Phase 6D.3b - TITAN Live Single Device Connector
+
+- Adapter server-only `monitoring-core/adapters/titan-live/` tách configuration,
+  HTTP transport, Zod validators, normalization và provider. Provider tái sử dụng
+  `PollingScheduler` và `MonitoringStateCache`; không có scheduler hoặc database riêng.
+- Allowlist cứng giai đoạn hiện tại chỉ nhận `hn-transcoder-191`. Base URL phải
+  khớp management address đã hydrate từ private inventory; Basic credential và
+  URL chỉ đọc process environment server-side.
+- Chỉ API GET được dùng. Mọi transport/auth/endpoint/schema failure được chuyển
+  thành provider failure riêng; lỗi một capability không biến device/unrelated
+  provider thành offline.
+- Provider normalization giữ missing CPU/RAM là null, configured service khác
+  running service, alarm severity chưa xác minh vẫn conservative và input/output
+  status lạ không được suy thành healthy.
+- Real polling vẫn mặc định disabled. Khi được bật, instrumentation khởi tạo
+  một provider, concurrency 1; Monitoring API vẫn chỉ đọc cache.
