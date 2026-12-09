@@ -1,17 +1,31 @@
 param(
     [string]$Root,
-    [Parameter(Mandatory = $true)][string]$SourcePath,
+    [string]$SourcePath,
+    [string]$PackagePath,
     [string]$ReleaseId = (Get-Date -Format 'yyyyMMdd-HHmmss'),
     [switch]$SkipInstall,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$SkipLock
 )
 
 . (Join-Path $PSScriptRoot 'deployment-common.ps1')
 $Root = Resolve-DeploymentRoot $Root
+$deploymentLock = if ($SkipLock) { $null } else { Enter-DeploymentLock $Root }
+try {
 Assert-ReleaseId $ReleaseId
-$SourcePath = [System.IO.Path]::GetFullPath($SourcePath)
-if (-not (Test-Path -LiteralPath (Join-Path $SourcePath 'package.json') -PathType Leaf)) {
+if (-not $SourcePath -and -not $PackagePath) {
+    throw 'Provide either SourcePath or PackagePath.'
+}
+if ($SourcePath -and $PackagePath) {
+    throw 'Provide only one deployment mode: SourcePath or PackagePath.'
+}
+$SourcePath = if ($SourcePath) { [System.IO.Path]::GetFullPath($SourcePath) } else { $null }
+$PackagePath = if ($PackagePath) { [System.IO.Path]::GetFullPath($PackagePath) } else { $null }
+if ($SourcePath -and -not (Test-Path -LiteralPath (Join-Path $SourcePath 'package.json') -PathType Leaf)) {
     throw 'SourcePath must point to a Headend Studio checkout or clean release source.'
+}
+if ($PackagePath -and -not (Test-Path -LiteralPath $PackagePath -PathType Leaf)) {
+    throw 'PackagePath must point to a Headend Studio ZIP release.'
 }
 
 foreach ($directory in @('app', 'releases', 'data', 'config', 'logs')) {
@@ -32,26 +46,36 @@ if (Test-Path -LiteralPath $tempPath) {
 }
 New-Item -ItemType Directory -Path $tempPath -Force | Out-Null
 
-$exclude = @('.git', '.next', 'node_modules', '.env.local', '.env.*.local')
-& robocopy $SourcePath $tempPath /E /R:2 /W:1 /XD $exclude /XF '.env.local' '.env.development.local' '.env.production.local' '*.log' | Out-Null
-if ($LASTEXITCODE -ge 8) {
-    throw "Release copy failed with robocopy exit code $LASTEXITCODE."
-}
-
 try {
-    Push-Location $tempPath
-    try {
-        if (-not $SkipInstall) {
-            & npm.cmd ci
-            if ($LASTEXITCODE -ne 0) { throw "npm ci failed." }
+    if ($PackagePath) {
+        Expand-Archive -LiteralPath $PackagePath -DestinationPath $tempPath -Force
+        $payload = Join-Path $tempPath 'payload'
+        if (-not (Test-Path -LiteralPath (Join-Path $payload 'server.js') -PathType Leaf)) {
+            throw 'Package is missing payload/server.js.'
         }
-        if (-not $SkipBuild) {
-            & npm.cmd run build
-            if ($LASTEXITCODE -ne 0) { throw "Production build failed." }
-        }
+        Get-ChildItem -LiteralPath $payload -Force | Move-Item -Destination $tempPath
+        Remove-Item -LiteralPath $payload -Recurse -Force
     }
-    finally {
-        Pop-Location
+    else {
+        $exclude = @('.git', '.next', 'node_modules', '.env.local', '.env.*.local')
+        & robocopy $SourcePath $tempPath /E /R:2 /W:1 /XD $exclude /XF '.env.local' '.env.development.local' '.env.production.local' '*.log' | Out-Null
+        if ($LASTEXITCODE -ge 8) {
+            throw "Release copy failed with robocopy exit code $LASTEXITCODE."
+        }
+        Push-Location $tempPath
+        try {
+            if (-not $SkipInstall) {
+                & npm.cmd ci
+                if ($LASTEXITCODE -ne 0) { throw "npm ci failed." }
+            }
+            if (-not $SkipBuild) {
+                & npm.cmd run build
+                if ($LASTEXITCODE -ne 0) { throw "Production build failed." }
+            }
+        }
+        finally {
+            Pop-Location
+        }
     }
 }
 catch {
@@ -60,7 +84,25 @@ catch {
 }
 
 Move-Item -LiteralPath $tempPath -Destination $releasePath
+
+if ($PackagePath) {
+$packageScripts = if (Test-Path -LiteralPath (Join-Path $releasePath 'scripts\deployment') -PathType Container) {
+    Join-Path $releasePath 'scripts\deployment'
+} else {
+    $null
+}
+if (-not $packageScripts) {
+    throw 'Prepared standalone release does not contain synchronization scripts.'
+}
+}
 Set-DeploymentManifest -Root $Root -Current $ReleaseId -Previous $previous
 
 Write-Output "Prepared release $ReleaseId."
 Write-Output 'Run stop.ps1, switch/apply the release, then start.ps1 after configuration review.'
+}
+finally {
+    if ($deploymentLock) {
+        $deploymentLock.ReleaseMutex()
+        $deploymentLock.Dispose()
+    }
+}

@@ -2,7 +2,7 @@
 
 ## Mục đích và phạm vi khảo sát
 
-Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. App Version phát triển hiện tại là **v0.6.0 — Configuration Intelligence**. Các module hiển thị gồm Dashboard, TITAN Configurator, Batch Configuration, Compare JSON, Audit Profile, Checklist, Live Event Topology, Settings và About. Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi điều hướng nhưng routes và source vẫn được giữ; JSON Template Standard vẫn là V13.
+Headend Studio là ứng dụng web kế thừa source và lịch sử Git của Titan Configurator, phục vụ thao tác với cấu hình thiết bị Headend/Titan dạng JSON. App Version phát triển hiện tại là **v0.7.0 — TITAN Configuration Integration**. Các module hiển thị gồm Dashboard, TITAN Configurator, Batch Configuration, Compare JSON, Audit Profile, Checklist, Live Event Topology, Settings và About. Template Library, Standard Profile Library và Ateme Editor là Hidden/Inactive khỏi điều hướng nhưng routes và source vẫn được giữ; JSON Template Standard vẫn là V13.
 
 Tài liệu này được lập từ source, cấu hình, danh mục template và lịch sử Git sẵn có tại thời điểm khảo sát. Không thực hiện thay đổi source nghiệp vụ, JSON template, mapping hay dependencies. Nội dung không sao chép địa chỉ mạng, VLAN, URL vận hành hoặc credential.
 
@@ -65,6 +65,14 @@ Các scripts: `dev`, `build`, `start`, `lint`, `typecheck`, `test:regression`, `
 
 Phần cấu hình Headend cũ vẫn không có database. Live Event Topology có API server nội bộ được bảo vệ bằng HttpOnly session Viewer/Operator/Admin riêng cho Drive status/sync; snapshot Drive chỉ nằm trong RAM. Không nên giả định rằng file người dùng đưa lên module cấu hình đã được lưu ngoài trình duyệt/server action trong thời gian xử lý.
 
+## Release v0.6.2 — Internal Monitoring
+
+- Internal release freezes Phase 6D.3d multi-device registration and retains
+  the approved single-device production scope.
+- External TITAN config is private and must not be bundled; internal HTTP Basic
+  authentication requires an explicit per-device or legacy administrator
+  approval setting and is never silently enabled by update scripts.
+
 ## Dữ liệu cấu hình thiết bị, codec, IP và PID
 
 - Danh mục được discovery động; khảo sát ban đầu ghi nhận các nhóm HD, 4K và EPL, một số biến thể theo số audio/nhánh cấu hình. Mỗi template là JSON gốc của thiết bị và phải được bảo toàn ngoài đúng những field mà logic hiện tại chủ động thay đổi.
@@ -86,6 +94,8 @@ Phần cấu hình Headend cũ vẫn không có database. Live Event Topology c�
 - Standard Profile snapshots có thể được quản lý cục bộ nếu module được bật lại; content hash/revision dùng drift state, snapshot không tự ghi đè và Missing/Unknown không bị suy diễn.
 - Checklist tiếp tục mở spreadsheet hiện hữu ở tab mới.
 - Live Event Topology dùng server-side Google Drive metadata polling, in-memory rolling cache và HN First Event filtering; không gọi thiết bị thật.
+- Device Inventory 56 dùng full dual-site physical scope: HN 28, HCM 28. HN
+  First remains the default Event view, not an inventory deletion policy.
 
 JSON Template Standard V13 là nhãn metadata theo quy ước dự án; không được suy ra từ field API của từng thiết bị. Version ứng dụng được lấy từ `package.json`.
 

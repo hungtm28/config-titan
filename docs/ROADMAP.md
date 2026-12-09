@@ -136,11 +136,28 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
 
 ### Phase 6D - Monitoring Wall & Editor
 
+### Phase 6D.3c — Final Polling Policy (Implemented)
+
+- CPU/RAM 8s; base status/jobs 3s; conditional I/O/alarms 3s.
+- Idle/unknown conditional monitoring is skipped without fabricating metrics.
+- Per-device single-flight, stagger, bounded concurrency and request-level
+  diagnostics are covered by a 40-device synthetic capacity test.
+- Real polling allowlist remains unchanged.
+
 - Monitor/Edit Mode, topology interactions, Inspector, Simulation Mode, Alarm Engine và Event Rotation.
 - Mặc định Unknown/Not Connected; không hiển thị planning link là verified live.
 - Không ping, probe UDP hoặc gọi API thiết bị thật.
 
 **Gate:** desktop/TV browser acceptance, performance budget và accessibility review.
+
+### Phase 6D.1c - Full Dual-site Inventory, Encoder Resolver & Device Navigation
+
+- Device Inventory expands to 56 physical devices: HN 28/HCM 28, while TITAN
+  191 remains the only approved real polling target.
+- Event view supports HN/HCM/All with HN default; physical Device Site remains
+  independent and cross-site allocations remain supported.
+- Encoder suffix/channel/output parsing and safe device-management links are
+  implemented without expanding real provider availability.
 
 ### Phase 6D.1 - Device Inventory & Resolver (Accepted)
 
@@ -203,6 +220,14 @@ Không mặc định tất cả phải dùng chung server state hay AI. Genkit/G
   là bắt buộc.
 - TITAN 191 live validation remains Pending until Control Host base URL and
   authentication are supplied by the owner.
+- Standalone prebuilt release packaging is prepared: Control Host can deploy a
+  ZIP without Git, VS Code, source repository, npm install or build.
+- Standalone Hotfix 1 fixes `127.0.0.1` request-origin matching and startup Drive
+  snapshot date hydration; Control Host live sync remains pending final UAT.
+- Standalone Hotfix 2 adds an owner-approved real-monitoring mode with
+  fail-closed startup preflight; .191 remains the only allowlisted target.
+- Standalone Hotfix 3 fixes suffix-only inventory hydration before schema
+  validation and provider hostname matching.
 - Chi tiết tại [WINDOWS_SERVER_DEPLOYMENT.md](WINDOWS_SERVER_DEPLOYMENT.md).
 
 ### Phase 6E - Read-only Google source integration

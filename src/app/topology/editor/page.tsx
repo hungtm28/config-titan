@@ -20,6 +20,7 @@ type LayoutSnapshot = {
 };
 const layoutKey = 'headend-studio:topology:layouts:v1';
 const templateKey = 'headend-studio:topology:templates:v1';
+const draftPrefix = 'headend-studio:topology:draft:v1:';
 
 export default function TopologyEditorPage() {
   const { events, topologies, selectedEventId, setSelectedEventId, saveTopology } = useTopologyWorkspace();
@@ -37,13 +38,59 @@ export default function TopologyEditorPage() {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
+  const persistDraft = useCallback((nextNodes: Node<DeviceNodeData>[], nextEdges: Edge[]) => {
+    if (!generated) return;
+    window.localStorage.setItem(`${draftPrefix}${selectedEventId}`, JSON.stringify({
+      baseRevision: generated.revision,
+      nodes: nextNodes,
+      edges: nextEdges,
+    }));
+  }, [generated, selectedEventId]);
+
+  useEffect(() => {
+    if (!generated) return;
+    const stored = window.localStorage.getItem(`${draftPrefix}${selectedEventId}`);
+    if (!stored) return;
+    try {
+      const draft = JSON.parse(stored) as { baseRevision: string; nodes: Node<DeviceNodeData>[]; edges: Edge[] };
+      if (draft.baseRevision !== generated.revision) {
+        window.localStorage.removeItem(`${draftPrefix}${selectedEventId}`);
+        return;
+      }
+      setNodes(draft.nodes);
+      setEdges(draft.edges);
+      setDirty(true);
+    } catch {
+      window.localStorage.removeItem(`${draftPrefix}${selectedEventId}`);
+    }
+  }, [generated, selectedEventId]);
+
+  useEffect(() => {
+    if (!dirty || !generated) return;
+    window.localStorage.setItem(`${draftPrefix}${selectedEventId}`, JSON.stringify({
+      baseRevision: generated.revision,
+      nodes,
+      edges,
+    }));
+  }, [dirty, edges, generated, nodes, selectedEventId]);
+
+  useEffect(() => () => {
+    if (!dirty || !generated) return;
+    window.localStorage.setItem(`${draftPrefix}${selectedEventId}`, JSON.stringify({
+      baseRevision: generated.revision,
+      nodes,
+      edges,
+    }));
+  }, [dirty, edges, generated, nodes, selectedEventId]);
 
   useEffect(() => {
     if (!shouldReplaceEditorDraft(dirty, saving)) return;
+    const storedDraft = window.localStorage.getItem(`${draftPrefix}${selectedEventId}`);
+    if (storedDraft) return;
     const next = topologyToFlow(generated);
     setNodes(next.nodes);
     setEdges(next.edges);
-  }, [dirty, generated, saving]);
+  }, [dirty, generated, saving, selectedEventId]);
 
   const checkpoint = useCallback(() => {
     setDirty(true);
@@ -54,7 +101,7 @@ export default function TopologyEditorPage() {
   const addNode = () => {
     checkpoint();
     const id = `manual-${Date.now()}`;
-    setNodes((current) => [...current, {
+    const nextNodes: Node<DeviceNodeData>[] = [...nodes, {
       id,
       type: 'device',
       position: { x: 320, y: 160 },
@@ -64,10 +111,10 @@ export default function TopologyEditorPage() {
           eventId: selectedEventId,
           semanticKey: deviceRole,
           role: deviceRole as DeviceRole,
-          kind: 'device',
+          kind: 'device' as const,
           label: deviceName.trim() || 'Custom Device',
           branch: 'unknown',
-          origin: 'manual',
+          origin: 'manual' as const,
           evidence: 'manual-editor',
           connectionConfidence: 'unknown',
           verificationState: 'unverified',
@@ -76,7 +123,9 @@ export default function TopologyEditorPage() {
           placeholder: false,
         },
       },
-    }]);
+    }];
+    setNodes(nextNodes);
+    persistDraft(nextNodes, edges);
   };
 
   const duplicateNode = () => {
@@ -84,46 +133,55 @@ export default function TopologyEditorPage() {
     if (!source) return;
     checkpoint();
     const id = `manual-${Date.now()}`;
-    setNodes((current) => [...current, {
+    const nextNodes = [...nodes, {
       ...structuredClone(source),
       id,
       position: { x: source.position.x + 80, y: source.position.y + 60 },
       data: { topologyNode: { ...source.data.topologyNode, id } },
-    }]);
+    }];
+    setNodes(nextNodes);
+    persistDraft(nextNodes, edges);
   };
 
   const removeSelected = () => {
     if (!selectedId) return;
     checkpoint();
-    setNodes((current) => current.filter((node) => node.id !== selectedId));
-    setEdges((current) => current.filter((edge) => edge.id !== selectedId && edge.source !== selectedId && edge.target !== selectedId));
+    const nextNodes = nodes.filter((node) => node.id !== selectedId);
+    const nextEdges = edges.filter((edge) => edge.id !== selectedId && edge.source !== selectedId && edge.target !== selectedId);
+    setNodes(nextNodes);
+    setEdges(nextEdges);
+    persistDraft(nextNodes, nextEdges);
     setSelectedId(undefined);
   };
 
   const editSelectedNode = () => {
     if (!selectedId) return;
     checkpoint();
-    setNodes((current) => current.map((node) => node.id === selectedId ? {
+    const nextNodes: Node<DeviceNodeData>[] = nodes.map((node) => node.id === selectedId ? {
       ...node,
       data: {
         topologyNode: {
           ...node.data.topologyNode,
           label: deviceName.trim() || node.data.topologyNode.label,
           role: deviceRole as DeviceRole,
-          origin: 'manual',
+          origin: 'manual' as const,
         },
       },
-    } : node));
+    } : node);
+    setNodes(nextNodes);
+    persistDraft(nextNodes, edges);
   };
 
   const editSelectedEdge = () => {
     if (!selectedId) return;
     checkpoint();
-    setEdges((current) => current.map((edge) => edge.id === selectedId ? {
+    const nextEdges = edges.map((edge) => edge.id === selectedId ? {
       ...edge,
       label: edgeProtocol,
       data: { ...(edge.data ?? {}), protocol: edgeProtocol },
-    } : edge));
+    } : edge);
+    setEdges(nextEdges);
+    persistDraft(nodes, nextEdges);
   };
 
   const save = async () => {
@@ -164,6 +222,7 @@ export default function TopologyEditorPage() {
     const persisted = await saveTopology(saved, delta);
     if (persisted) {
       window.localStorage.removeItem(layoutKey);
+      window.localStorage.removeItem(`${draftPrefix}${selectedEventId}`);
       setDirty(false);
     } else {
       setSaveError('Không lưu được topology. Draft vẫn được giữ để retry hoặc reload canonical state sau conflict.');
@@ -258,9 +317,21 @@ export default function TopologyEditorPage() {
           editable
           nodes={nodes}
           edges={edges}
-          onNodesChange={(changes) => setNodes((current) => changes.applyTo(current))}
-          onEdgesChange={(changes) => setEdges((current) => changes.applyTo(current))}
-          onConnect={(connection) => { checkpoint(); setEdges((current) => addEdge({ ...connection, label: edgeProtocol, type: 'smoothstep' }, current)); }}
+          onNodesChange={(changes) => setNodes((current) => {
+            const nextNodes = changes.applyTo(current);
+            persistDraft(nextNodes, edges);
+            return nextNodes;
+          })}
+          onEdgesChange={(changes) => setEdges((current) => {
+            const nextEdges = changes.applyTo(current);
+            persistDraft(nodes, nextEdges);
+            return nextEdges;
+          })}
+          onConnect={(connection) => { checkpoint(); setEdges((current) => {
+            const nextEdges = addEdge({ ...connection, label: edgeProtocol, type: 'smoothstep' }, current);
+            persistDraft(nodes, nextEdges);
+            return nextEdges;
+          }); }}
           onNodeClick={(_event: React.MouseEvent, node: Node<DeviceNodeData>) => {
             setSelectedId(node.id);
             setDeviceName(node.data.topologyNode.label);

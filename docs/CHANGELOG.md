@@ -1,5 +1,180 @@
 # Nhật ký thay đổi và baseline
 
+## Phase 6D.3c — Final Polling Policy
+
+### Phase 6D.3d — Multi-device runtime registration
+
+- Added private external TITAN configuration with per-device approval,
+  enablement, credential references and fail-closed validation.
+- Added shared HTTP semaphore and HTTP/task/process diagnostics.
+- Preserved legacy TITAN 191 environment registration and polling defaults.
+- Added HN/HCM fleet summaries and registration diagnostics.
+- Enforced config size/public-path/secure transport safeguards.
+
+### Phase 6D.3c.1 — Fleet capacity acceptance
+
+- Added realistic endpoint-latency synthetic fleet benchmarks for 1/5/10/20/40
+  devices, workload ratios, transitions, HCM activation and unavailable devices.
+- Added coalesced-cycle/effective-interval diagnostics and independent
+  multi-device TITAN transport configuration with the single-device path intact.
+- Added UTF-8 BOM inventory compatibility and completed Inspector alarm,
+  Vietnam timestamp and duplicate management-IP cleanup.
+
+### Phase 6D.3c.2 — Priority scheduler optimization
+
+- Added aging-aware P0–P4 scheduling and task-specific device staggering.
+- Parallelized independent GETs within resource, Jobs and alarm capabilities
+  while retaining per-device single-flight.
+- Added 75-second cold/warm/metadata-refresh comparisons for concurrency
+  4/8/12/16 and queue/concurrency diagnostics.
+- Kept production registration and the real allowlist unchanged.
+
+- Enforced 8-second CPU/RAM, 3-second base status/Jobs and conditional
+  Input/Output/Alarms polling.
+- Added idle/unknown conditional skips, immediate idle-to-active transition,
+  per-device single-flight, deterministic staggering and request diagnostics.
+- Added TITAN service-state response reuse and service metadata caching without
+  expanding the real-device allowlist or weakening validation.
+- Added 40-device synthetic scheduler volume/capacity coverage.
+
+## Release v0.6.4 — Monitoring Engine Optimization
+
+- Added incremental distinct-device dispatch and worker backfill.
+- Added deadline fairness, fixed-rate rescheduling and bounded Identity
+  bootstrap.
+- Added queue, lock, HTTP and effective-interval diagnostics without changing
+  polling intervals, production concurrency or approved scope.
+
+## Release v0.6.3 — Monitoring UX Internal
+
+- Moved Monitoring Engine diagnostics into Device Inventory with Devices,
+  Monitoring Engine and Checklist Resolver tabs.
+- Added operational severity styling, workload/alarm node summaries, stale
+  dashed state and compact legend while keeping event allocations distinct.
+- Preserved monitoring transport, scheduler, polling intervals and concurrency.
+
+## Release v0.6.2 — Internal Monitoring
+
+### Scripts-only hotfix — Inventory suffix hydration
+
+- Unified PowerShell preflight and diagnostics with runtime suffix hydration.
+- Added Windows-script regression coverage for missing/null/empty/whitespace
+  addresses, valid suffixes, invalid suffix/subnet and explicit-address precedence.
+
+### Control UAT hotfix — Multi-device pilot-hn compatibility
+
+- Fixed multi-device rejection when legacy private inventory marks TITAN Live
+  devices as `pilot-hn`/`pilot-hcm`.
+- Added exact sanitized validation reasons for provider, family, address and
+  config file failures.
+- Monitoring registration errors no longer prevent unrelated application pages
+  from starting; polling still remains fail-closed.
+
+- Frozen Phase 6D.3c polling policy, priority scheduling and 6D.3d multi-device
+  registration for internal standalone acceptance.
+- Added explicit HTTP approval, private config isolation and bounded HTTP
+  concurrency without expanding the approved real-device scope.
+
+## Release v0.6.1 — Dual-site Inventory & Encoder Navigation
+
+- Expands synthetic/private inventory contract to 56 physical devices: HN 28,
+  HCM 28, TITAN Edge 12, TITAN Live 40, NEA-Live 4.
+- Adds dual-site Event filtering, Encoder channel/output allocation metadata,
+  safe management links and expanded Inventory monitoring columns.
+- Preserves .191 as the sole real polling target; policy availability is
+  separate from executable provider routing.
+
+## Phase 6D.1c — Encoder Resolver & Device Navigation
+
+- Parser nhận `Enc/Encoder <suffix>`, giữ channel/output refs và ánh xạ
+  `10.xxx`→VLAN 50, `9.xxx`→VLAN 62 mà không mở rộng multicast/port.
+- Resolver dùng suffix trong site/block Encoder; nhiều channel cùng physical
+  encoder được aggregate thành một topology node. HCM Encoder chỉ resolve khi
+  private inventory đã có entry và monitoring scope remains explicit/disabled.
+- Inventory/Topology hiển thị allocated channel, output/VLAN and safe
+  management links qua shared URL resolver. TITAN/NEA family defaults, explicit
+  overrides, same-host validation và protocol allowlist được áp dụng.
+
+## TITAN Live Services compatibility
+
+- Services `ActiveOutputIndexes` supports documented 1D and nested 2D arrays;
+  Jobs/Input-output no longer fail on otherwise valid API responses.
+- Device-level reachability/health/workload only update from non-unknown
+  capability observations, preventing resource/job observations from erasing a
+  valid reachable state.
+- Schema failures now expose sanitized field path/issue code, while raw
+  responses remain excluded. Alarm list/count remains separate from device
+  health; an empty list is not translated to healthy.
+- Inventory/Topology UI formats CPU/RAM to one decimal, RAM in GiB and running
+  versus total Jobs.
+
+## TITAN Live authentication diagnostics
+
+- Runtime environment parser preserves exact credential bytes after the first
+  `=` while supporting matching single/double quote wrappers.
+- Node transport uses UTF-8 Basic auth with the original username case and
+  disables automatic redirect so Authorization cannot be dropped across a
+  redirect.
+- Repeated 401/403 puts all tasks for the TITAN provider into cooldown instead
+  of repeatedly hammering the device; sanitized capability diagnostics expose
+  last attempt/success/error/failure count.
+
+## Live Polling Debug — scheduler and topology hydration
+
+- Monitoring status now separates planned policy tasks from executable
+  allowlisted/provider-supported tasks. Unsupported `pilot-*`/NEA tasks never
+  enter the dispatch queue or delay TITAN Live 191 collection.
+- Monitoring API/settings expose sanitized task diagnostics, next execution,
+  backoff state, skipped-task counts and capability errors; real HTTP error
+  codes are retained without logging credentials or response bodies.
+- TITAN alarm count accepts either documented integer or a conservatively
+  recognized single numeric object wrapper after `OpenedNumber`-style responses.
+- Topology Workspace hydrates the authenticated Drive snapshot whenever the
+  `/topology` provider mounts/refocuses, persists selected event/date as a UI
+  preference, and refits React Flow on tab visibility/resize without resetting
+  nodes, drafts or canonical overrides.
+
+## Phase 6D.3b — Standalone Hotfix 3
+
+- Sửa inventory hydration để coi `managementAddress` null, empty, whitespace
+  hoặc absent là missing và hydrate từ `managementSuffix` trước schema validation.
+- Bổ sung full parse/hydrate/validate pipeline tests và actual suffix-only
+  TITAN 191 shape; monitoring policy/provider registration giữ nguyên guards.
+- Standalone synthetic acceptance xác nhận provider count 1, engine running,
+  CPU/RAM/Jobs/Alarms và hostname match sau hydration.
+
+## Phase 6D.3b — Real Monitoring Deployment Hotfix 2
+
+- Thay guard preparation `must be 0` bằng fail-closed mode: real polling chỉ
+  start khi có owner approval, Monitoring role, đúng một allowlist device,
+  concurrency 1, TLS policy 1 và credential/origin hoàn chỉnh.
+- Khi real polling flag là 1 nhưng provider/config/inventory không hợp lệ,
+  process không thành công với provider 0; runtime báo startup error rõ ràng.
+- HTTP được hỗ trợ như protocol đã khai báo, không fallback; base URL phải là
+  device origin, không chứa module path, credential, query hoặc fragment.
+- Sửa bootstrap update: `update.ps1` cũ không thể tự thay thế bản thân từ release.
+  Script-only ZIP + `sync-scripts.ps1` đồng bộ atomic root scripts; update sau đó
+  tự sync, rollback phục hồi cả application release và script set phù hợp.
+
+## Phase 6D.3b — Standalone Hotfix 1
+
+- Sửa `WORKSPACE_CROSS_ORIGIN` khi browser dùng `127.0.0.1` nhưng Next standalone
+  internal `request.url` mang host khác. Same-origin tiếp tục bắt buộc bằng cách
+  so `Origin` với actual `Host` request; foreign origin vẫn trả 403, không tắt
+  CSRF/authentication.
+- Áp same-origin guard cho Drive Sync/Test và internal auth logout/login, ngoài
+  Workspace/Source/Import hiện có.
+- Khi startup Drive snapshot hydrate 69 Event vào Settings, client đồng thời chọn
+  Event/date có trong snapshot thay vì giữ ngày mock cũ làm Event filter trả 0.
+- Parser, retention và rolling policy không đổi.
+
+## Phase 6D.3b — Standalone Release Package (Prepared)
+
+- Next.js `output: 'standalone'` bổ sung cho packaging; Vercel build contract và protected production modules không thay đổi.
+- `package.ps1` tạo `HeadendStudio-v0.6.0-win-x64.zip` gồm standalone `server.js`, runtime `node.exe` v26.14.0 win-x64, static/public assets, deployment scripts, shortcuts và runtime template.
+- Deployment toolkit hỗ trợ cả prebuilt ZIP và source mode, tái sử dụng mutex/PID/junction/loopback/health-check/rollback/persistent-data protection.
+- Isolated packaged-runtime acceptance PASS; package không chứa credential, private inventory, runtime.env, workbook, workspace state hoặc logs. Chưa commit/push trong phase preparation.
+
 ## Phase 6D.3b — Windows Server Deployment Preparation
 
 - Thêm PowerShell release kit cho deploy/start/stop/update/rollback; `app` là junction tới immutable release, `data/config/logs` không nằm trong release.
@@ -225,3 +400,103 @@ Commit nội dung gần nhất trước baseline checkpoint trong lịch sử đ
 - Version ứng dụng và version JSON template/device format phải ghi riêng.
 - Mỗi entry changelog tương lai cần nêu phạm vi, tác động đến output, migration/compatibility và kiểm tra đã chạy.
 - Không ghi địa chỉ mạng, credential, nội dung cấu hình nhạy cảm hoặc dữ liệu cá nhân vào changelog.
+
+## Release v0.7.0 Hotfix 10 — Unified TITAN Device Authorization
+
+- Keeps Device Inventory as the sole registered-device source and the private authorization JSON as the sole explicit-approval state.
+- Adds Select All Eligible, Select HN, Select HCM and Clear Selection controls to the Admin authorization interface.
+- Shows rollout, compatibility and authorization status together; new devices remain unapproved.
+- Does not authorize, deploy or bulk-import automatically.
+
+## Release v0.7.0 Hotfix 11 — Single Import Rollout Policy
+
+- Removes the duplicate Admin approval UI/repository and uses Device Inventory plus `HEADEND_TITAN_IMPORT_ALLOWED_DEVICE_IDS` as the single rollout policy.
+- Fails closed for missing, duplicate-invalid or unregistered scope and keeps all real-write/lab gates unchanged.
+- Adds safe migration guidance for retiring prior private approval state without copying or expanding permissions.
+- Adds top-level JSON/error handling so Import API exceptions return sanitized 4xx/503 responses instead of unhandled 500s.
+
+## Release v0.7.0 — Admin TITAN Import Device Authorization
+
+- Adds an Admin-only HN/HCM authorization interface backed by a private atomic state file.
+- Newly registered devices remain unapproved until explicitly selected and saved.
+- Rollout allowlist, exact software compatibility and private approval must all pass before real-lab write registration.
+- Multi-selection authorizes device scope only; each Generate & Import request still targets one destination.
+
+## Release v0.7.0 Hotfix 9 — Standard 4K Capture Mapping
+
+- Classifies the standard 4K `225.11.9.*` capture output family and applies the existing CaptureLogo/CaptureNoLogo rules for both DRM and Non-DRM selections.
+- Uses Template profile-to-output logo state for standard 4K as well as EPL profiles.
+- Preserves the Hotfix 8 IPTV/4K/DRM priority and leaves mapping rule values unchanged.
+- Adds a review-only inventory report covering 20 HN and 20 HCM synthetic TITAN Live identities without changing runtime authorization.
+
+## Release v0.7.0 Hotfix 8 — Multi-device Import and 4K Non-DRM Mapping
+
+- Expands real-lab Import rollout allowlist handling from one hardcoded registration to all explicitly approved TITAN Live inventory devices while retaining one destination per request.
+- Fixes standard 4K IPTV Non-DRM outputs so recognized IPTV source families select the approved IPTV mapping instead of falling through to the DRM rule group.
+- Leaves EPL, HD, Batch and Golden Master behavior regression-verified.
+
+## Release v0.7.0 Hotfix 7 — TITAN POST Import Compatibility
+
+- Replaces the real-lab single-Service PUT adapter with the confirmed Web Control POST `Service[]` import contract.
+- Sends `new2110UIDs=1&keep2110SDPs=1` while preserving fresh Service and Template UIDs.
+- Classifies POST 204/200 as pending verification, 400 as rejected and all uncertain results as manual reconciliation.
+- Requires unique Job-name readback, matching UID and Template, and expected Stopped runtime state before reporting verified.
+- Keeps creation disabled unless lab approval and write gates are explicitly enabled.
+
+## Release v0.7.0 Hotfix 6 — Validation Response Compatibility
+
+- Classifies validation responses as empty body, empty/non-empty JSON array/object, invalid JSON or unexpected type without exposing payload content.
+- Keeps documented HTTP 204 as canonical success.
+- Allows HTTP 200 only through an explicit exact-software-version and exact-empty-shape profile.
+- Leaves Control-observed 200 responses unverified until their exact software version and body shape are authorized.
+
+## Release v0.7.0 Hotfix 5 — Preflight Validation Diagnostics
+
+- Adds sanitized diagnostics for TITAN validation failures, including stage, method, endpoint, status, content type, bounded body length, duration and rejection reason.
+- Preserves the documented validation-only success contract at HTTP 204 with no response body.
+- Surfaces 401/403, 400/404 vendor errors, timeout, network failure and undocumented status responses without accepting them as success.
+- Displays actionable preflight details in the Configurator UI without exposing credentials or configuration payloads.
+
+## Release v0.7.0 Hotfix 4 — Shared TITAN Credential Source
+
+- Consolidates Monitoring, read-only Compare, Import validation and real-lab deployment onto the existing per-device credential references.
+- Removes duplicate validation/deployment username and password environment variables.
+- Retains explicit vendor role gating: a Monitoring-only account cannot perform validation or creation.
+- Monitoring transport remains GET-only even when the shared vendor account has a broader role.
+- Lab approval, allowlist, payload binding, collision checks and readback verification remain unchanged.
+
+## Release v0.7.0 Hotfix 3 — Import New Job Lab Adapter
+
+- Adds a server-only, explicit real-lab Job import adapter behind separate deployment credentials, one-device allowlist and two independent enable flags.
+- Preserves prepared Service/Template UUIDs and requires approved preflight, validation, payload hash and one-time Admin approval.
+- Verifies one-time readback of UID and complete Template before reporting `verified`; timeout or unknown status remains `uncertain`.
+- Adds no Start, Stop, Delete, Update, retry or destructive recovery behavior.
+- Real creation remains disabled in package/runtime defaults and is simulation-only unless all Control lab gates are explicitly configured.
+
+## Release v0.7.0 Hotfix 2 — Import New Job Preparation
+
+- Adds independent Generate & Import with fresh Service and Template UUIDs on a deep-copy import payload.
+- Preserves Generate & Download and original generated JSON bytes.
+- Adds explicit Control preflight for destination identity, software version, UID/name conflicts and vendor validation-only requests.
+- Uses separate TITAN validation credentials with Operator, Api or Administrator role; Monitoring credentials are not reused or elevated.
+- Keeps all Job creation disabled; successful preflight still produces simulation-only deployment.
+- Preserves Compare, Batch, generation, templates, mapping and Monitoring behavior.
+
+## Release v0.7.0 Hotfix 1 — Compare Filter Optimization
+
+- Adds runtime-focused default Ignore Filters for State, Load Message, CPU Load, Thumbnail URL, Template UID and Job UID.
+- Adds optional Logos, Video Input PID, Audio Input PID and Advanced Audio Configuration filters.
+- Adds Reset Default while preserving custom ignore paths and existing filters.
+- Excludes runtime-only paths from Extract Patch without hiding structural configuration differences.
+- Preserves all Compare modes, H264/H265 matching and the v0.7.0 TITAN read-only/simulated deployment boundaries.
+
+## Release v0.7.0 — TITAN Configuration Integration
+
+- Preserves Headend Studio v0.6.4 functionality.
+- Adds TITAN Job vs Template Compare with explicit Synthetic and Control real-read-only modes.
+- Retrieves Job summaries by stable UID and complete Job configuration only on Compare request.
+- Reuses private Device Inventory and approved server-side TITAN Monitoring credential registration without coupling to Monitoring scheduling.
+- Adds create-only Import New Job UI, validation, authorization and audit contracts with a simulated deployment provider only.
+- Enforces public-deployment offline behavior and rejects real mode on Vercel.
+- Existing synthetic Inventory contains no verified TITAN `softwareVersion` values. Supported software versions remain an explicit Control environment allowlist and fail closed when empty.
+- No configuration write capability or real-device connectivity is included.

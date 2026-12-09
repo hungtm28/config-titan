@@ -10,6 +10,8 @@ Browser
   ├─ Dashboard: catalog count + project metadata + active/planned modules
   ├─ Configurator UI ── Server Actions ── public/templates + ip-mapping-rules.json
   ├─ Advanced Compare UI ── browser File API + public template fetch ── comparison engine
+  ├─ Internal TITAN Configuration UI ── server-only DTO/actions ── synthetic read/mock deployment providers
+  │   └─ optional Control read-only adapter (explicit mode; Inventory + approved Monitoring credentials; GET only)
   ├─ Template Library (Hidden/Inactive) ──── generated catalog metadata (read-only)
   ├─ Standard Profile Library (Hidden/Inactive) ── shared catalog + browser template fetch ── IndexedDB
   ├─ Audit Profile UI ── shared extraction ─ tổng hợp/CSV cục bộ
@@ -348,6 +350,13 @@ Checklist thực tế và editor cũ chưa được xác minh: Google Drive yêu
 - Scheduler server singleton được dependency-injected; single-flight, bounded concurrency, timeout/abort, retry/backoff+jitter, throttling và graceful stop. Google Drive scheduler độc lập.
 - Cache RAM theo device/capability/source chỉ giữ latest valid observation, attempt/success/error/freshness/failure count. Out-of-order observation bị từ chối.
 - Monitoring API là cache projection Viewer+, không expose raw payload/config và không trigger real polling.
+
+Phase 6D.3c keeps capability execution inside `PollingScheduler`, but adds a
+device-level collection boundary: only one capability task may run per device.
+Jobs observations control the Active/Idle/Unknown collection mode; Input/Output
+and Alarms tasks become no-op skips outside Active mode. TITAN provider response
+caching is limited to validated service metadata/state and never stores raw
+payloads.
 - Real connectors/polling/UI integration/Shared Workspace State không nằm trong Phase 6D.2a.
 
 ### Phase 6D.2b - Shared Workspace State
@@ -365,6 +374,17 @@ Checklist thực tế và editor cũ chưa được xác minh: Google Drive yêu
 - Monitoring projection keyed bằng canonical physical device ID được share giữa Inventory và Topology. React Flow graph/draft/workspace state độc lập khỏi monitoring refresh.
 - KUMO/Nimble/NEA LogicalGroup/Unresolved không lookup physical observation. Missing/unsupported/no-data giữ Unknown/dash, không Normal/zero.
 - Settings chỉ hiển thị engine/policy/cache read-only; không có start polling hay connector control.
+
+### Phase 6D.1c - Dual-site Encoder and navigation
+
+- Physical inventory scope is 56 devices across HN/HCM; monitoring policy is
+  separate from provider availability. Continuous policy includes 36 devices
+  and 20 HCM Transcoders remain event-driven.
+- Encoder Checklist allocations preserve physical suffix, channel names and
+  abbreviated output references. Multiple channel allocations aggregate into one
+  physical node; output VLAN metadata never becomes device identity.
+- Management URLs are resolved centrally from verified inventory metadata.
+  Components never construct host-specific URLs or initiate device requests.
 
 ### Phase 6D.3b - TITAN Live Single Device Connector
 

@@ -49,9 +49,15 @@ export class MonitoringStateCache {
     this.states.set(observation.deviceId, {
       ...state,
       monitoringStatus: state.monitoringStatus === 'not-monitored' ? 'enabled' : state.monitoringStatus,
-      reachability: observation.reachability ?? state.reachability,
-      health: observation.health ?? state.health,
-      workload: observation.workload ?? state.workload,
+      reachability: observation.reachability && observation.reachability !== 'unknown'
+        ? observation.reachability
+        : state.reachability,
+      health: observation.health && observation.health !== 'unknown'
+        ? observation.health
+        : state.health,
+      workload: observation.workload && observation.workload !== 'unknown'
+        ? observation.workload
+        : state.workload,
       freshness: 'fresh',
       latestByCapability: {
         ...state.latestByCapability,
@@ -130,6 +136,7 @@ export class MonitoringStateCache {
         lastSuccessAt: cached.lastSuccessAt,
         errorKind: cached.errorKind,
         consecutiveFailures: cached.consecutiveFailures,
+        error: cached.error,
         observedAt: cached.lastSuccessAt ? cached.observation.observedAt : null,
         observation: cached.lastSuccessAt ? cached.observation : undefined,
       }])),

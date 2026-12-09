@@ -11,6 +11,9 @@ export interface DeviceInventoryEntry {
   hostname: string | null;
   managementAddress: string | null;
   managementPort: number | null;
+  managementUrl?: string | null;
+  managementProtocol?: 'http' | 'https';
+  managementPath?: string;
   site: DeviceSite;
   block: DeviceBlock;
   productFamily: ProductFamily;

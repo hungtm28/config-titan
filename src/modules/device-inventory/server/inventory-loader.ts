@@ -5,7 +5,7 @@ import { resolve, sep } from 'node:path';
 import { syntheticInventory } from '../adapters/synthetic-inventory';
 import { validateInventoryDocument } from '../domain/schema';
 import type { DeviceInventoryDocument } from '../domain/models';
-import { hydrateInventoryAddresses, inventoryConfigurationState } from '../domain/configuration';
+import { inventoryConfigurationState, parseAndValidateInventory } from '../domain/configuration';
 
 export type InventoryLoadResult =
   | { configured: true; document: DeviceInventoryDocument }
@@ -31,9 +31,10 @@ export async function loadDeviceInventory(): Promise<InventoryLoadResult> {
     }
     const info = await stat(path);
     if (!info.isFile() || info.size > 1024 * 1024) throw new Error('DEVICE_INVENTORY_INVALID_FILE');
-    const raw: unknown = JSON.parse(await readFile(path, 'utf8'));
-    const value = hydrateInventoryAddresses(raw, process.env.HEADEND_DEVICE_CONTROL_SUBNET);
-    return { configured: true, document: validateInventoryDocument(value) };
+    return { configured: true, document: parseAndValidateInventory(
+      await readFile(path, 'utf8'),
+      process.env.HEADEND_DEVICE_CONTROL_SUBNET,
+    ) };
   } catch (error) {
     const code = error instanceof Error ? error.message : 'DEVICE_INVENTORY_UNKNOWN';
     return {

@@ -1,8 +1,9 @@
 'use client';
 
-import { AlertTriangle, Bell, Check, ChevronDown, ChevronLeft, ChevronRight, Database, Expand, Pause, Pin, Play, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bell, Check, ChevronDown, ChevronLeft, ChevronRight, Database, Expand, ExternalLink, Pause, Pin, Play, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { TopologyFlow } from '@/modules/live-event-topology/ui/topology-flow';
@@ -13,9 +14,16 @@ import { visibleEventsForSite } from '@/modules/live-event-topology/application/
 import { monitoringProjectionForNode, useMonitoringClient } from '@/modules/monitoring-core/ui/monitoring-provider';
 import { eventNeedsConfirmation, isChecklistDateActive, sortMonitoredEvents, validatePinnedEvent } from '@/modules/live-event-topology/application/monitoring-state';
 
+function formatPercent(value: number | null | undefined) {
+  return value === null || value === undefined ? '—' : `${value.toFixed(1)}%`;
+}
+function formatGiB(value: number | null | undefined) {
+  return value === null || value === undefined ? '—' : `${(value / 1024 ** 3).toFixed(1)} GiB`;
+}
+
 export default function TopologyMonitoringPage() {
   const router = useRouter();
-  const { events, topologies, alarms, health, selectedEventId, setSelectedEventId, scenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, sourceStatus } = useTopologyWorkspace();
+  const { events, topologies, dailyAlarms, health, selectedEventId, setSelectedEventId, scenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, eventSiteFilter, setEventSiteFilter, sourceStatus } = useTopologyWorkspace();
   const monitoring = useMonitoringClient();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
@@ -23,7 +31,7 @@ export default function TopologyMonitoringPage() {
   const [mappingOpen, setMappingOpen] = useState(false);
   const [showPastDays, setShowPastDays] = useState(false);
   const [operationalClock, setOperationalClock] = useState(() => Date.now());
-  const siteEvents = useMemo(() => visibleEventsForSite(events), [events]);
+  const siteEvents = useMemo(() => visibleEventsForSite(events, eventSiteFilter), [eventSiteFilter, events]);
   const dayEvents = useMemo(() => siteEvents.filter((event) => event.checklistDate === monitoringDate), [siteEvents, monitoringDate]);
   const dayTopologies = useMemo(() => topologies.filter((topology) => dayEvents.some((event) => event.id === topology.eventId)), [dayEvents, topologies]);
   const selectedTopology = dayTopologies.find((item) => item.eventId === selectedEventId) ?? dayTopologies[0];
@@ -35,6 +43,8 @@ export default function TopologyMonitoringPage() {
   const monitoredEvents = useMemo(() => visibleEvents.filter((event) => lifecycleOverrides[event.id]?.status !== 'ended'), [visibleEvents, lifecycleOverrides]);
   const endedEvents = useMemo(() => visibleEvents.filter((event) => lifecycleOverrides[event.id]?.status === 'ended'), [visibleEvents, lifecycleOverrides]);
   const sortedEvents = useMemo(() => sortMonitoredEvents(monitoredEvents, health), [monitoredEvents, health]);
+  const rotationEventsRef = useRef(sortedEvents);
+  rotationEventsRef.current = sortedEvents;
   const checklistDates = useMemo(() => [...new Set(siteEvents.map((event) => event.checklistDate))].sort(), [siteEvents]);
   const nowInVietnam = new Date(operationalClock);
   const vietnamParts = new Intl.DateTimeFormat('en-CA', {
@@ -66,15 +76,18 @@ export default function TopologyMonitoringPage() {
   }, []);
 
   useEffect(() => {
-    if (!autoSwitch || pinnedId || sortedEvents.length === 0) return;
+    if (!autoSwitch || pinnedId) return;
     const timer = window.setInterval(() => {
+      const candidates = rotationEventsRef.current;
+      if (candidates.length < 2) return;
       setSelectedEventId((current) => {
-        const index = sortedEvents.findIndex((event) => event.id === current);
-        return sortedEvents[(index + 1) % sortedEvents.length]?.id ?? current;
+        const currentIndex = candidates.findIndex((event) => event.id === current);
+        return candidates[(currentIndex + 1) % candidates.length]?.id ?? current;
       });
+      setSelectedNode(undefined);
     }, 10_000);
     return () => window.clearInterval(timer);
-  }, [autoSwitch, pinnedId, setSelectedEventId, sortedEvents]);
+  }, [autoSwitch, pinnedId, setSelectedEventId]);
 
   useEffect(() => {
     if (sortedEvents.length === 0 && autoSwitch) setAutoSwitch(false);
@@ -113,6 +126,11 @@ export default function TopologyMonitoringPage() {
           <h1 className="text-lg font-semibold">Monitoring Wall</h1>
         </div>
         <Badge variant="outline">Ngày {monitoringDate.split('-').reverse().join('/')}</Badge>
+        <select aria-label="Event Site" className="h-7 rounded border bg-background px-2 text-xs" value={eventSiteFilter} onChange={(event) => setEventSiteFilter(event.target.value as 'HN' | 'HCM' | 'all')}>
+          <option value="HN">Event Site: HN</option>
+          <option value="HCM">Event Site: HCM</option>
+          <option value="all">Event Site: All</option>
+        </select>
         <Badge variant="outline">{selectedEvent?.id.startsWith('mock-') ? 'Mock Checklist' : 'Checklist XLSX'}</Badge>
         <Badge className="bg-cyan-500/15 text-cyan-400">SIMULATION: {scenario}</Badge>
         <Badge variant="outline">
@@ -176,6 +194,8 @@ export default function TopologyMonitoringPage() {
             <div className="space-y-1 p-2">
               {sortedEvents.map((event) => {
                 const eventHealth = health.find((item) => item.eventId === event.id);
+                const eventAlarms = dailyAlarms.filter((alarm) => alarm.relatedEvents.some((item) => item.id === event.id));
+                const hasStaleAlarm = eventAlarms.some((alarm) => alarm.freshness === 'stale');
                 return (
                   <div key={event.id} className={`rounded-md border p-2 ${selectedEventId === event.id ? 'border-primary bg-primary/10' : 'border-transparent hover:bg-accent'}`}>
                   <button type="button" onClick={() => { setSelectedEventId(event.id); setSelectedNode(undefined); }} className="w-full text-left">
@@ -185,7 +205,8 @@ export default function TopologyMonitoringPage() {
                     </div>
                     <p className="mt-1 text-xs font-medium">{event.title}</p>
                     <p className="mt-1 text-[10px] text-muted-foreground">
-                      {eventHealth?.alarmIds.length ?? 0} alarms
+                      {eventHealth?.alarmIds.length ?? 0} device alarms
+                      {hasStaleAlarm ? ' · stale last-known' : ''}
                       {eventNeedsConfirmation(event, lifecycleOverrides[event.id]?.status, operationalClock)
                         ? ' · Cần xác nhận'
                         : ''}
@@ -284,13 +305,15 @@ export default function TopologyMonitoringPage() {
                     <p>Vai trò<br /><b>{selectedNodeData?.role ?? 'Link'}</b></p>
                     <p>Branch<br /><b>{selectedNodeData?.branch ?? 'Planning'}</b></p>
                     <p>Job<br /><b>{selectedNodeData?.jobIds?.join(' · ') ?? selectedNodeData?.jobId ?? 'Unknown'}</b></p>
-                    <p>Management IP<br /><b className="font-mono">{selectedNodeData?.managementIp ?? 'Unknown'}</b></p>
                   </div>
                   {selectedNodeData && (
                     <div className="rounded border bg-background/40 p-3">
                       <p>Inventory Resolution<br /><b>{selectedNodeData.resolutionStatus ?? 'Not Configured'}</b></p>
                       <p className="mt-1 text-muted-foreground">{selectedNodeData.resolutionReason ?? 'Inventory was not configured for this snapshot.'}</p>
                       <p className="mt-1 text-muted-foreground">Event Site: {selectedNodeData.eventSite ?? selectedEvent?.site ?? 'Unknown'} · Device Site evidence: {selectedNodeData.deviceSiteEvidence ?? 'none'}</p>
+                      {selectedNodeData.managementIp && <p className="mt-1">Management: {selectedNodeData.managementUrl ? <a className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline" href={selectedNodeData.managementUrl} target="_blank" rel="noopener noreferrer" title="Open device management">{selectedNodeData.managementIp}<ExternalLink className="size-3" /></a> : selectedNodeData.managementIp}</p>}
+                      {selectedNodeData.channelNames?.length ? <p className="mt-1">Channels: {selectedNodeData.channelNames.join(', ')}</p> : null}
+                      {selectedNodeData.outputReferences?.length ? <p className="mt-1">Outputs: {selectedNodeData.outputReferences.map((item) => `${item.reference}${item.vlan ? ` · VLAN ${item.vlan}` : ''}`).join(', ')}</p> : null}
                       {selectedNodeData.resolutionEvidence?.length ? <p className="mt-1 font-mono text-[10px]">{selectedNodeData.resolutionEvidence.join(' · ')}</p> : null}
                       {selectedNodeData.resolutionStatus === 'logical-group' && <p className="mt-1 text-amber-500">Pending Discovery · not a verified physical association</p>}
                     </div>
@@ -306,8 +329,8 @@ export default function TopologyMonitoringPage() {
                     </div>
                   )}
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded border p-2">CPU<p className="mt-1 font-semibold">{selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu?.utilizationPercent ?? '—'}{selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu ? '%' : ''}</p></div>
-                    <div className="rounded border p-2">RAM<p className="mt-1 font-semibold">{selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.utilizationPercent ?? '—'}{selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory ? '%' : ''}</p></div>
+                    <div className="rounded border p-2">CPU<p className="mt-1 font-semibold">{formatPercent(selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu?.utilizationPercent)}</p></div>
+                    <div className="rounded border p-2">RAM<p className="mt-1 font-semibold">{formatPercent(selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.utilizationPercent)}</p><span className="text-[10px] text-muted-foreground">{formatGiB(selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.usedBytes)} / {formatGiB(selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.totalBytes)}</span></div>
                     <div className="rounded border p-2">Nhiệt độ<p className="mt-1 font-semibold">{selectedMonitoring?.capabilities.temperature?.observation?.metrics?.temperature?.[0]?.celsius ?? '—'}</p></div>
                     <div className="rounded border p-2">Freshness<p className="mt-1 font-semibold capitalize">{selectedMonitoring?.freshness ?? 'no-data'}</p></div>
                   </div>
@@ -315,10 +338,11 @@ export default function TopologyMonitoringPage() {
                     <p>Reachability<br /><b>{selectedMonitoring?.reachability ?? 'unknown'}</b></p>
                     <p>Health<br /><b>{selectedMonitoring?.health ?? 'unknown'}</b></p>
                     <p>Workload<br /><b>{selectedMonitoring?.workload ?? 'unknown'}</b></p>
-                    <p>Running Jobs<br /><b>{selectedMonitoring?.capabilities.jobs?.observation?.metrics?.workload?.runningJobCount ?? '—'}</b></p>
+                    <p>Running / Total Jobs<br /><b>{selectedMonitoring?.capabilities.jobs?.observation?.metrics?.workload?.runningJobCount ?? '—'} / {selectedMonitoring?.capabilities.jobs?.observation?.metrics?.workload?.totalJobCount ?? '—'}</b></p>
+                    <p>Active Alarms<br /><b>{selectedMonitoring?.capabilities.alarms?.observation?.alarms?.length ?? 'No data'}</b></p>
                     <p>Provider<br /><b>{selectedMonitoring?.capabilities.identity?.observation?.providerId ?? 'No data'}</b></p>
                     <p>Version<br /><b>{selectedMonitoring?.capabilities.identity?.observation?.identity?.softwareVersion ?? '—'}</b></p>
-                    <p className="col-span-2">Last observation<br /><b>{selectedMonitoring?.updatedAt ?? 'No observation'}</b></p>
+                    <p className="col-span-2">Last observation<br /><b>{formatVietnamTime(selectedMonitoring?.updatedAt)}</b></p>
                   </div>
                   <div className="rounded border border-amber-500/30 bg-amber-500/5 p-3 text-amber-500">Monitoring client: {monitoring.status}. Real polling: {monitoring.engine?.realPollingEnabled ? 'enabled' : 'disabled'}.</div>
                 </>
@@ -328,19 +352,43 @@ export default function TopologyMonitoringPage() {
         ) : <Button className="hidden lg:flex" size="icon" variant="outline" onClick={() => setInspectorOpen(true)}><ChevronLeft /></Button>}
       </main>
 
-      <section className="max-h-24 shrink-0 overflow-y-auto border-t bg-card/50 px-3 py-2">
-        <div className="flex items-center gap-2 text-sm font-semibold"><Bell className="size-4" />Alarm Panel</div>
+      <section className="max-h-44 shrink-0 overflow-y-auto border-t bg-card/50 px-3 py-2">
+        <div className="flex items-center gap-2 text-sm font-semibold"><Bell className="size-4" />Daily Alarm Panel · {monitoringDate}</div>
         <div className="mt-2 flex gap-2 overflow-x-auto">
-          {alarms.length === 0 ? <p className="text-xs text-muted-foreground">Không có cảnh báo mô phỏng.</p> : alarms.map((alarm) => (
-            <button key={alarm.id} type="button" onClick={() => {
-              const topology = topologies.find((item) => item.nodes.some((node) => node.deviceId === alarm.deviceId));
-              if (topology) { setSelectedEventId(topology.eventId); setSelectedNode(topology.nodes.find((node) => node.deviceId === alarm.deviceId)?.id); }
-            }} className="flex min-w-64 items-center gap-2 rounded border border-red-500/30 bg-red-500/5 p-2 text-left text-xs">
-              <AlertTriangle className="size-4 shrink-0 text-red-500" /><span><b>{alarm.title}</b><br /><span className="text-muted-foreground">{alarm.message ?? 'Simulation provider'}</span></span>
-            </button>
+          {dailyAlarms.length === 0 ? <p className="text-xs text-muted-foreground">Không có cảnh báo đang mở cho ngày vận hành này.</p> : dailyAlarms.map((alarm) => (
+            <div key={alarm.id} className={`flex min-w-80 items-start gap-2 rounded border p-2 text-left text-xs ${alarm.severity === 'critical' ? 'border-red-500/30 bg-red-500/5' : 'border-amber-500/30 bg-amber-500/5'}`}>
+              <AlertTriangle className={`mt-0.5 size-4 shrink-0 ${alarm.severity === 'critical' ? 'text-red-500' : 'text-amber-500'}`} />
+              <span className="min-w-0">
+                <b>{alarm.deviceName}</b> · {alarm.site} · {alarm.severity}
+                <br /><span className="text-muted-foreground">{alarm.message ?? 'Alarm detail unavailable'}</span>
+                {alarm.jobName ? <><br /><span>Job: {alarm.jobName}</span></> : null}
+                <br /><span className="text-muted-foreground">{alarm.observedAt ? formatVietnamTime(alarm.observedAt) : 'Timestamp unavailable'} · {alarm.freshness}{alarm.freshness === 'stale' ? ' last-known' : ''}</span>
+                <br /><span className="text-muted-foreground">{alarm.relatedEvents.length} Event: {alarm.relatedEvents.map((event) => event.title).join(', ')}</span>
+                <span className="mt-1 flex flex-wrap gap-1">
+                  {alarm.relatedEvents.map((event) => (
+                    <button key={event.id} type="button" className="rounded bg-secondary px-1.5 py-0.5 text-primary hover:bg-secondary/70" onClick={() => {
+                      const topology = topologies.find((item) => item.eventId === event.id);
+                      if (!topology) return;
+                      setSelectedEventId(event.id);
+                      setSelectedNode(topology.nodes.find((node) => node.deviceId === alarm.deviceId)?.id);
+                    }}>
+                      Open {event.title}
+                    </button>
+                  ))}
+                </span>
+              </span>
+            </div>
           ))}
         </div>
       </section>
     </div>
   );
+}
+
+function formatVietnamTime(value?: string | null) {
+  if (!value) return 'No observation';
+  const timestamp = new Date(value);
+  return Number.isNaN(timestamp.valueOf())
+    ? 'Invalid timestamp'
+    : `${timestamp.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })} ICT`;
 }

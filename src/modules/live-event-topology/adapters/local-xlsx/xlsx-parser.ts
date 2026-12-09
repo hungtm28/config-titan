@@ -142,6 +142,26 @@ function fragments(value: string) {
     .filter((part) => !/(?:PASSPHRASE|BISS\s*KEY?|password|stream key)/i.test(part));
 }
 
+export function parseEncoderAllocation(value: string) {
+  const matches = [...value.matchAll(/(?:^|\n)\s*(?:Enc|Encoder)\s*[:#-]?\s*(\d{2,3})\s*:\s*([^\r\n]+)/gi)];
+  return matches.map((match) => {
+    const suffix = match[1];
+    const rawValue = match[0].trim();
+    const outputs = [...rawValue.matchAll(/\((\s*(?:9|10)\.[^)]+)\)/g)]
+      .map((output) => output[1].trim())
+      .filter(Boolean)
+      .map((reference) => ({
+        reference,
+        vlan: reference.startsWith('9.') ? 62 as const : reference.startsWith('10.') ? 50 as const : undefined,
+      }));
+    let channelName = match[2].trim();
+    for (const output of outputs) {
+      channelName = channelName.replace(`(${output.reference})`, '').trim();
+    }
+    return { suffix, channelName, outputReferences: outputs, rawValue };
+  });
+}
+
 export function parseSignalReference(value: string): {
   reference: string;
   protocol: 'udp' | 'srt' | 'rtp' | 'http' | 'other';
@@ -366,6 +386,35 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
         }
       }
       for (const [part, text] of fragments(raw(current[column.index])).entries()) {
+        if (column.role === 'encoder') {
+          const encoderEntries = parseEncoderAllocation(text);
+          if (encoderEntries.length > 0) {
+            for (const entry of encoderEntries) {
+              allocations.push({
+                id: '',
+                eventId: '',
+                rawRole: column.header,
+                rawValue: entry.rawValue,
+                role: 'encoder',
+                kind: 'device',
+                branch: 'unknown',
+                sourceCoordinate: { ...coordinate, column: String(column.index + 1), columnName: column.header },
+                deviceCandidates: [{
+                  name: `Enc ${entry.suffix}`,
+                  branch: 'unknown',
+                  confidence: 'inferred',
+                  site: site === 'HCM' ? 'HCM' : 'HN',
+                  siteEvidence: 'inherited',
+                }],
+                jobCandidates: entry.channelName ? [{ name: entry.channelName, confidence: 'inferred' }] : [],
+                channelNames: entry.channelName ? [entry.channelName] : [],
+                outputReferences: entry.outputReferences,
+                warnings: [],
+              });
+            }
+            continue;
+          }
+        }
         const signal = column.kind === 'signal-source' ? parseSignalReference(text) : undefined;
         if (column.kind === 'signal-source' && !signal) continue;
         const allowContentRole = /^(?:RX Studio|Titan Encoder|Titan backup|Job)$/i.test(column.header);
@@ -408,7 +457,7 @@ function parseSheet(name: string, rows: unknown[][], hiddenRows: number[], optio
     }
     const withoutSources = hasGateway ? allocations.filter((allocation) => allocation.kind !== 'signal-source') : allocations;
     const uniqueAllocations = [...new Map(withoutSources.map((allocation) => [
-      `${allocation.role}|${allocation.branch}|${allocation.deviceCandidates[0]?.name ?? allocation.jobCandidates[0]?.name}`,
+      `${allocation.role}|${allocation.branch}|${allocation.deviceCandidates[0]?.name ?? allocation.jobCandidates[0]?.name}|${allocation.channelNames?.join(',') ?? ''}|${allocation.outputReferences?.map((item) => item.reference).join(',') ?? ''}`,
       allocation,
     ])).values()];
     const identityBase = `${options.sourceId}|${checklistDate}|${block}|${site}|${title}|${startsAt}`;

@@ -48,6 +48,7 @@ polling remains disabled until owner configuration is complete.
 | RAM | `/api/v1/system/information/memory` | GET | Everyone (valid user) | `MemorySize`, `MemoryUsage` | Documentation says Mo; exact MiB/MB interpretation must be confirmed before conversion | 30 seconds | Documented |
 | Overall load | `/api/v1/servicesmngt/load` | GET | Everyone (valid user) | No response schema documented | Unit and range unknown | Deferred until a real response is validated | Documented but schema Unknown |
 | Service/Job list | `/api/v1/servicesmngt/services?lite=1` | GET | Everyone (valid user) | Array of service objects; `lite=1` is explicitly intended for monitoring and omits the associated template | One item must be correlated by service `UID` | 30 seconds or slower | Documented |
+| Complete Service/Job configuration | `/api/v1/servicesmngt/services/{UID}` | GET | Everyone (valid user) | One complete service object, including `Device.Template` | Select by stable top-level `UID`; reject missing Template or UID mismatch | On explicit user request only | Documented; Control UAT pending |
 | Service state | `/api/v1/servicesmngt/services/state` | GET | Everyone (valid user) | Array of `{ UID, ServiceState }` | State enum: `Stopped`, `Encoding`, `Starting`, `Invalid`, `Pending` | 30 seconds | Documented |
 | Detailed workload/input/output | `/api/v1/servicesmngt/services/state` | GET | Everyone (valid user) | `ActiveInputIndex`, `MainInputStatus`, `ActiveOutputIndexes`, `Statistics`, `Streaming`, `AudioLevels` | Status codes are numeric but their meaning is not documented in this endpoint | 30 seconds; normalize only values with verified semantics | Partially documented |
 | Service monitoring state | `/api/v1/servicesmngt/services/state/monitoring` | GET | Everyone (valid user) | Array of `{ UID, Name, Monitoring }` | Monitoring enum: `Offline`, `Stopping`, `Online`, `Starting`, `Down`, `Pending`, `Critical`, `Warning`, `Error` | 15–30 seconds | Documented |
@@ -86,3 +87,23 @@ After owner authorization, a single-device, sequential, GET-only validation may 
 10. `/api/v1/system/hardware/sensors`
 
 No POST, PUT, PATCH, DELETE, probe, service mutation, reboot, configuration, updater, switch, or control endpoint is in scope. A real target must not be selected by subnet scan or by suffix. The server configuration must explicitly allow the canonical device ID.
+
+## Create-only import readiness gap
+
+The reviewed documentation does not establish a safe create-only service import
+contract. Before a real implementation can be considered, Control UAT must verify:
+
+- the exact create endpoint, authentication role, request body and response schema;
+- generated UID behavior and an atomic "UID absent before creation" guarantee;
+- whether the request can create or mutate a shared `Device.Template`;
+- how duplicate UID/name requests are classified without ambiguity;
+- whether creation implicitly starts the service;
+- idempotency keys or a reliable result-query mechanism;
+- rollback/cleanup behavior and bounded failure semantics;
+
+Until all of these guarantees are documented and accepted, Import New Job remains
+simulation-only and no POST/PUT/PATCH/DELETE adapter is permitted.
+
+The complete original-document review, safety consequences and lab acceptance
+gates are recorded in [TITAN_IMPORT_CONTRACT.md](TITAN_IMPORT_CONTRACT.md) and
+[TITAN_IMPORT_LAB_ACCEPTANCE.md](TITAN_IMPORT_LAB_ACCEPTANCE.md).

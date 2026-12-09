@@ -35,6 +35,8 @@ function safeSuffix(candidate: DeviceCandidate, block?: DeviceInventoryEntry['bl
   }
   const match = block === 'decoder'
     ? candidate.name.match(/^(?:De|Decoder)\s+(\d{2,3})(?:\D|$)/i)
+    : block === 'encoder'
+      ? candidate.name.match(/^(?:Enc|Encoder)\s*[:#-]?\s*(\d{2,3})(?:\D|$)/i)
     : block === 'gateway'
       ? candidate.name.match(/^GW\s*(\d{2,3})(?:\D|$)/i)
       : candidate.name.match(/^TITAN\s+(\d{2,3})(?:\D|$)/i);
@@ -114,9 +116,6 @@ export function resolveDeviceCandidate(
   }
   if (!block || site === 'unknown') {
     return baseUnresolved(eventSite, explicitDeviceSite, evidenceSite, 'Insufficient block or site context.', [allocation.rawRole]);
-  }
-  if (site === 'HCM' && (block === 'decoder' || block === 'encoder')) {
-    return { status: 'out-of-scope', reason: 'HCM Decoder/Encoder is outside the active inventory scope.', evidence: [allocation.rawRole], eventSite, deviceSite: site, siteEvidence: evidenceSite, candidates: [] };
   }
   const exact = candidate.managementIp
     ? inventory.filter((device) =>

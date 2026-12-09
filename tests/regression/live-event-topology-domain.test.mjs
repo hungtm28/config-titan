@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { nodeMonitoringVisual } from '../../src/modules/live-event-topology/application/node-monitoring-state.ts';
+import { aggregateDailyAlarms } from '../../src/modules/live-event-topology/application/daily-alarms.ts';
 import { WorkbookXlsxParser } from '../../src/modules/live-event-topology/adapters/local-xlsx/xlsx-parser.ts';
 import { parseSignalReference } from '../../src/modules/live-event-topology/adapters/local-xlsx/xlsx-parser.ts';
+import { parseEncoderAllocation } from '../../src/modules/live-event-topology/adapters/local-xlsx/xlsx-parser.ts';
 import { generateTopology } from '../../src/modules/live-event-topology/application/generate-topology.ts';
 import { mockEvents } from '../../src/modules/live-event-topology/adapters/mock-events.ts';
 import { rotateEvents } from '../../src/modules/live-event-topology/application/rotate-events.ts';
@@ -13,6 +16,52 @@ import { parseVisibilityXml } from '../../src/modules/live-event-topology/adapte
 import { GoogleDriveEventProvider } from '../../src/modules/live-event-topology/adapters/google-drive-xlsx/google-drive-event-provider.ts';
 import { parseDriveFileId } from '../../src/modules/live-event-topology/adapters/google-drive-xlsx/drive-source.ts';
 import { shouldReplaceEditorDraft } from '../../src/modules/live-event-topology/application/editor-sync.ts';
+import { syntheticInventory } from '../../src/modules/device-inventory/adapters/synthetic-inventory.ts';
+import { validateInventoryDocument } from '../../src/modules/device-inventory/domain/schema.ts';
+
+test('Business: topology node severity prioritizes critical and warning alarms over workload', () => {
+  const node = { state: 'healthy', branch: 'main' };
+  const active = {
+    reachability: 'reachable', workload: 'active', freshness: 'fresh',
+    capabilities: { alarms: { observation: { alarms: [] } } },
+  };
+  assert.equal(nodeMonitoringVisual(node, active).label, 'Active');
+  assert.equal(nodeMonitoringVisual(node, {
+    ...active,
+    capabilities: { alarms: { observation: { alarms: [{ severity: 'warning' }] } } },
+  }).label, 'Warning Alarm');
+  assert.equal(nodeMonitoringVisual(node, {
+    ...active,
+    capabilities: { alarms: { observation: { alarms: [
+      { severity: 'warning' }, { severity: 'critical' },
+    ] } } },
+  }).label, 'Critical Alarm');
+});
+
+test('Business: topology node visual distinguishes idle and operational unknown states', () => {
+  const node = { state: 'healthy', branch: 'backup' };
+  assert.equal(nodeMonitoringVisual(node, {
+    reachability: 'reachable', workload: 'idle', freshness: 'fresh', capabilities: {},
+  }).label, 'Idle');
+  assert.equal(nodeMonitoringVisual(node, {
+    reachability: 'unknown', workload: 'unknown', freshness: 'no-data', capabilities: {},
+  }).label, 'unknown · no-data');
+  assert.equal(nodeMonitoringVisual(node, {
+    reachability: 'unreachable', workload: 'unknown', freshness: 'stale', capabilities: {},
+  }).label, 'Unreachable');
+  assert.equal(nodeMonitoringVisual(node, {
+    reachability: 'reachable', workload: 'active', freshness: 'stale', capabilities: {},
+  }).label, 'Stale · Last known Active');
+  assert.doesNotMatch(nodeMonitoringVisual(node, {
+    reachability: 'reachable', workload: 'active', freshness: 'stale', capabilities: {},
+  }).className, /border-emerald/);
+  assert.equal(nodeMonitoringVisual(node, {
+    reachability: 'reachable',
+    workload: 'active',
+    freshness: 'stale',
+    capabilities: { alarms: { observation: { alarms: [{ severity: 'critical' }] } } },
+  }).label, 'Stale · Last known Critical Alarm');
+});
 
 test('Business: XLSX rows identify sanitized multi-line HCM allocation', () => {
   const result = new WorkbookXlsxParser().parse({
@@ -44,6 +93,33 @@ test('Business: topology generation is deterministic and data-driven without una
   assert.equal(unresolved.templateId, null);
   assert.equal(unresolved.nodes.length, event.allocations.length);
   assert.equal(unresolved.nodes.some((node) => node.label.includes('unavailable')), false);
+});
+
+test('Business: verified cross-site allocations retain main and backup evidence edges', () => {
+  const event = structuredClone(mockEvents[1]);
+  event.allocations = [
+    ...event.allocations,
+    {
+      ...event.allocations.find((item) => item.role === 'decoder'),
+      id: `${event.id}:decoder:backup`,
+      branch: 'backup',
+      role: 'decoder',
+      deviceCandidates: [{
+        ...event.allocations.find((item) => item.role === 'decoder').deviceCandidates[0],
+        name: 'HCM backup decoder',
+        site: 'HCM',
+        deviceId: 'hcm-decoder-200',
+        confidence: 'verified',
+      }],
+    },
+  ];
+  const inventory = validateInventoryDocument(syntheticInventory()).devices;
+  const topology = generateTopology(event, '2026-05-01T00:00:00Z', inventory);
+  assert.equal(topology.nodes.some((node) => node.branch === 'backup'), true);
+  assert.equal(topology.edges.some((edge) =>
+    topology.nodes.find((node) => node.id === edge.from)?.branch === 'backup'
+      || topology.nodes.find((node) => node.id === edge.to)?.branch === 'backup',
+  ), true);
 });
 
 test('Business: monitoring refresh never replaces an unsaved or saving editor draft', () => {
@@ -538,6 +614,7 @@ test('Business: abbreviated UDP and full references parse without inferring miss
     port: 5000,
     vlan: 62,
   });
+
   assert.equal(parseSignalReference('comment only'), undefined);
   assert.equal(parseSignalReference('passphrase ABCD'), undefined);
   assert.deepEqual(parseSignalReference('udp://239.1.1.1:1234'), {
@@ -546,6 +623,58 @@ test('Business: abbreviated UDP and full references parse without inferring miss
     port: 1234,
     vlan: undefined,
   });
+});
+
+test('Business: Encoder parser preserves channel and explicit VLAN output references', () => {
+    const parsed = parseEncoderAllocation('Enc 216: HD_Cabin.3_SDI.2-3 (10.18)(9.18)');
+    assert.deepEqual(parsed, [{
+      suffix: '216',
+      channelName: 'HD_Cabin.3_SDI.2-3',
+      outputReferences: [
+        { reference: '10.18', vlan: 50 },
+        { reference: '9.18', vlan: 62 },
+      ],
+      rawValue: 'Enc 216: HD_Cabin.3_SDI.2-3 (10.18)(9.18)',
+    }]);
+    assert.deepEqual(parseEncoderAllocation('Encoder 217: Other (9.7) (10.8)').map((item) => item.outputReferences.map((output) => output.vlan)), [[62, 50]]);
+    assert.equal(parseEncoderAllocation('Enc 218: Channel only')[0].outputReferences.length, 0);
+    assert.equal(parseEncoderAllocation('Output (10.18) only').length, 0);
+});
+
+test('Business: multiple Encoder entries preserve all allocations and do not infer device from output', () => {
+    const entries = parseEncoderAllocation('Enc 216: A (10.1)\nEncoder 217: B (9.2)');
+    assert.equal(entries.length, 2);
+    assert.deepEqual(entries.map((item) => item.suffix), ['216', '217']);
+    assert.equal(parseEncoderAllocation('Channel (10.216)').length, 0);
+});
+
+test('Business: one resolved Encoder node aggregates multiple channel/output allocations', () => {
+    const inventory = validateInventoryDocument(syntheticInventory()).devices;
+    const base = mockEvents[0];
+    const allocation = (index, channel, reference) => ({
+      ...base.allocations[0],
+      id: `enc-${index}`,
+      role: 'encoder',
+      branch: 'unknown',
+      rawRole: '4. Encoder (SDI to IP)',
+      rawValue: `Enc 216: ${channel} (${reference})`,
+      deviceCandidates: [{ name: 'Enc 216', branch: 'unknown', confidence: 'inferred', site: 'HN' }],
+      jobCandidates: [{ name: channel, confidence: 'inferred' }],
+      channelNames: [channel],
+      outputReferences: [{ reference, vlan: reference.startsWith('10.') ? 50 : 62 }],
+    });
+    const topology = generateTopology({
+      ...base,
+      allocations: [
+        allocation(1, 'HD_Cabin.3_SDI.2-3', '10.18'),
+        allocation(2, 'Cabin Secondary', '9.18'),
+      ],
+    }, '2026-12-09T00:00:00Z', inventory);
+    const encoders = topology.nodes.filter((node) => node.deviceId === 'hn-encoder-216');
+    assert.equal(encoders.length, 1);
+    assert.deepEqual(encoders[0].channelNames.sort(), ['Cabin Secondary', 'HD_Cabin.3_SDI.2-3']);
+    assert.deepEqual(encoders[0].outputReferences.map((item) => item.vlan).sort(), [50, 62]);
+    assert.equal(encoders[0].managementUrl, `http://${encoders[0].managementIp}/`);
 });
 
 test('Business: IP Source can connect directly to Transcoder', () => {
@@ -598,4 +727,74 @@ test('Business: lifecycle metadata excludes ended and deleted from rotation inpu
   }, 11_000);
   assert.equal(decision.eventId, 'event-1');
   assert.equal(decision.reason, 'interval');
+});
+
+test('Business: auto rotation advances through multiple active events without repeating immediately', () => {
+  const events = [
+    { eventId: 'event-1', health: 'warning', alarmIds: [] , evaluatedAt: '2026-05-01T00:00:00Z' },
+    { eventId: 'event-2', health: 'healthy', alarmIds: [], evaluatedAt: '2026-05-01T00:00:00Z' },
+    { eventId: 'event-3', health: 'critical', alarmIds: [], evaluatedAt: '2026-05-01T00:00:00Z' },
+  ];
+  let state = { selectedEventId: 'event-1', paused: false, lastAdvancedAt: 0, acknowledgedAlarmIds: new Set() };
+  const sequence = [];
+  for (let cycle = 1; cycle <= 3; cycle += 1) {
+    const next = rotateEvents(events, [], state, cycle * 10_000);
+    sequence.push(next.eventId);
+    state = { ...state, selectedEventId: next.eventId, lastAdvancedAt: cycle * 10_000 };
+  }
+  assert.deepEqual(sequence, ['event-2', 'event-3', 'event-1']);
+});
+
+test('Business: daily alarms retain shared-device associations until the last eligible event ends', () => {
+  const events = ['event-1', 'event-2', 'event-3'].map((id, index) => ({
+    id, title: `Event ${index + 1}`, checklistDate: '2026-05-01',
+  }));
+  const topologies = events.map((event) => ({
+    eventId: event.id,
+    nodes: [{ deviceId: 'shared-device', jobIds: [`job-${event.id}`] }],
+  }));
+  const monitoring = new Map([['shared-device', {
+    deviceId: 'shared-device',
+    capabilities: {
+      alarms: {
+        freshness: 'fresh',
+        lastSuccessAt: '2026-05-01T00:00:00Z',
+        observedAt: '2026-05-01T00:00:00Z',
+        observation: { alarms: [{ id: 'alarm-a', severity: 'warning', message: 'Signal warning', observedAt: '2026-05-01T00:00:00Z' }] },
+      },
+    },
+  }]]);
+  const inventory = [{ id: 'shared-device', displayName: 'Shared Device', site: 'HCM' }];
+  const active = {};
+  assert.equal(aggregateDailyAlarms({ monitoring, inventory, events, topologies, monitoringDate: '2026-05-01', lifecycle: active })[0].relatedEvents.length, 3);
+  assert.equal(aggregateDailyAlarms({ monitoring, inventory, events, topologies, monitoringDate: '2026-05-01', lifecycle: { 'event-1': { status: 'ended' } } })[0].relatedEvents.length, 2);
+  assert.equal(aggregateDailyAlarms({ monitoring, inventory, events, topologies, monitoringDate: '2026-05-01', lifecycle: {
+    'event-1': { status: 'ended' }, 'event-2': { status: 'deleted' }, 'event-3': { status: 'ended' },
+  } }).length, 0);
+  assert.equal(aggregateDailyAlarms({ monitoring, inventory, events, topologies, monitoringDate: '2026-05-01', lifecycle: {
+    'event-1': { status: 'ended' }, 'event-2': { status: 'active' }, 'event-3': { status: 'ended' },
+  } })[0].relatedEvents[0].id, 'event-2');
+});
+
+test('Business: daily alarms keep distinct alarm identities and omit cleared or missing observations', () => {
+  const events = [{ id: 'event-1', title: 'Event', checklistDate: '2026-05-01' }];
+  const topologies = [{ eventId: 'event-1', nodes: [{ deviceId: 'device-1' }] }];
+  const inventory = [{ id: 'device-1', displayName: 'Device', site: 'HN' }];
+  const makeState = (alarms, freshness = 'fresh', success = true) => new Map([['device-1', {
+    deviceId: 'device-1',
+    capabilities: { alarms: {
+      freshness,
+      lastSuccessAt: success ? '2026-05-01T00:00:00Z' : null,
+      observedAt: '2026-05-01T00:00:00Z',
+      observation: alarms === null ? undefined : { alarms },
+    } },
+  }]]);
+  const duplicate = [
+    { id: 'a', severity: 'warning', message: 'A' },
+    { id: 'b', severity: 'critical', message: 'B' },
+  ];
+  assert.equal(aggregateDailyAlarms({ monitoring: makeState(duplicate), inventory, events, topologies, monitoringDate: '2026-05-01', lifecycle: {} }).length, 2);
+  assert.equal(aggregateDailyAlarms({ monitoring: makeState([]), inventory, events, topologies, monitoringDate: '2026-05-01', lifecycle: {} }).length, 0);
+  assert.equal(aggregateDailyAlarms({ monitoring: makeState(null, 'stale', false), inventory, events, topologies, monitoringDate: '2026-05-01', lifecycle: {} }).length, 0);
+  assert.equal(aggregateDailyAlarms({ monitoring: makeState(duplicate, 'stale'), inventory, events, topologies, monitoringDate: '2026-05-01', lifecycle: {} }).every((alarm) => alarm.freshness === 'stale'), true);
 });

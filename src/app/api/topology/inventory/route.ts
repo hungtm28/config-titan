@@ -83,6 +83,8 @@ export async function GET(request: Request) {
         title: event.title,
         checklistDate: event.checklistDate,
         jobs: allocation.jobCandidates.map((job) => job.name),
+        channels: allocation.channelNames ?? [],
+        outputReferences: allocation.outputReferences ?? [],
       }];
     }));
     return [device.id, eventRefs];

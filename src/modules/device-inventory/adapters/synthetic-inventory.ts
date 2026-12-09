@@ -12,7 +12,7 @@ function device(
   const monitoringProvider = options.monitoringProvider
     ?? (block === 'nea-live' ? 'nea-live' : site === 'HN' ? 'pilot-hn' : block === 'gateway' ? 'pilot-hcm' : 'pilot-hcm');
   const monitoringScope = options.monitoringScope
-    ?? (site === 'HN' || block === 'gateway' || block === 'nea-live' ? 'continuous' : 'event-driven');
+    ?? (site === 'HCM' && block === 'transcoder' ? 'event-driven' : 'continuous');
   return {
     id: `${site.toLowerCase()}-${block}-${suffix}`,
     displayName: `${site} ${prefix}${suffixLabel}`,
@@ -47,6 +47,8 @@ export function syntheticInventory(): DeviceInventoryDocument {
   ];
   const hcm: DeviceInventoryEntry[] = [
     device('HCM', 'gateway', 64),
+    ...[200, 201].map((suffix) => device('HCM', 'decoder', suffix)),
+    ...[213, 214, 215].map((suffix) => device('HCM', 'encoder', suffix)),
     ...[...range(164, 182), 235].map((suffix) => device('HCM', 'transcoder', suffix, { monitoringProvider: 'pilot-hcm', monitoringScope: 'event-driven' })),
     device('HCM', 'nea-live', 223, { pair: 'main', monitoringProvider: 'pilot-hcm', monitoringScope: 'continuous' }),
     device('HCM', 'nea-live', 224, { pair: 'slave', monitoringProvider: 'pilot-hcm', monitoringScope: 'continuous' }),

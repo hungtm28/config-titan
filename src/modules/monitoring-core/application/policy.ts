@@ -9,13 +9,13 @@ export interface ActiveDeviceAllocation {
 }
 
 export const defaultIntervals: Record<MonitoringCapabilityGroup, number> = {
-  reachability: 30_000,
-  resources: 30_000,
-  alarms: 15_000,
-  jobs: 30_000,
-  channels: 30_000,
-  'input-output': 30_000,
-  identity: 6 * 60 * 60_000,
+  reachability: 3_000,
+  resources: 8_000,
+  alarms: 3_000,
+  jobs: 3_000,
+  channels: 3_000,
+  'input-output': 3_000,
+  identity: 24 * 60 * 60_000,
   redundancy: 30_000,
   temperature: Number.POSITIVE_INFINITY,
 };

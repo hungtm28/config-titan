@@ -9,7 +9,6 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { LocalXlsxEventProvider } from '@/modules/live-event-topology/adapters/local-xlsx/local-xlsx-event-provider';
 import { useTopologyWorkspace, type SimulationScenario } from '@/modules/live-event-topology/ui/topology-provider';
-import { useMonitoringClient } from '@/modules/monitoring-core/ui/monitoring-provider';
 
 const sourceKey = 'headend-studio:topology:source-settings:v1';
 
@@ -24,7 +23,6 @@ type PersistedSourceSettings = {
 };
 
 export default function TopologySettingsPage() {
-  const monitoring = useMonitoringClient();
   const { workspaceRevision, workspaceUpdatedAt, workspaceSyncStatus, importLocalWorkspace, events, setEvents, selectedEventId, setSelectedEventId, scenario, setScenario, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig } = useTopologyWorkspace();
   const { fileUrl: sourceUrl, fileId, month, year, type: sourceType } = sourceConfig;
   const setSourceUrl = (fileUrl: string) => setSourceConfig((current) => ({ ...current, fileUrl }));
@@ -101,7 +99,17 @@ export default function TopologySettingsPage() {
         setSourceVersion(result.sourceVersion ?? '');
         setEventCount(result.eventCount ?? 0);
         setErrorMessage(result.error ?? result.message);
-        if (result.snapshot) setEvents(result.snapshot.events);
+        if (result.snapshot) {
+          setEvents(result.snapshot.events);
+          const selected = result.snapshot.events.find((event) => event.id === selectedEventId)
+            ?? result.snapshot.events.find((event) => event.checklistDate === monitoringDate)
+            ?? result.snapshot.events.find((event) => event.checklistDate >= monitoringDate)
+            ?? result.snapshot.events[0];
+          if (selected) {
+            setMonitoringDate(selected.checklistDate);
+            setSelectedEventId(selected.id);
+          }
+        }
         if (result.status !== 'not-configured') {
           setSourceStatus((current) => ({
             ...current,
@@ -124,7 +132,7 @@ export default function TopologySettingsPage() {
     void refreshStatus();
     const timer = window.setInterval(() => void refreshStatus(), 30_000);
     return () => window.clearInterval(timer);
-  }, [setEvents, setSourceStatus]);
+  }, [monitoringDate, selectedEventId, setEvents, setMonitoringDate, setSelectedEventId, setSourceStatus]);
 
   const login = async () => {
     const response = await fetch('/api/topology/auth', {
@@ -384,25 +392,6 @@ export default function TopologySettingsPage() {
         </div>
       </section>
       <section className="rounded-lg border bg-card/50 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-semibold">Monitoring Engine</h2>
-            <p className="text-xs text-muted-foreground">Read-only status. Real provider polling remains disabled.</p>
-          </div>
-          <span className="text-xs">{monitoring.status} · {monitoring.lastUpdatedAt ?? 'No update'}</span>
-        </div>
-        <div className="mt-3 grid gap-2 text-xs sm:grid-cols-4">
-          <EngineMetric label="Engine running" value={String(monitoring.engine?.running ?? false)} />
-          <EngineMetric label="Real polling" value={String(monitoring.engine?.realPollingEnabled ?? false)} />
-          <EngineMetric label="Providers" value={monitoring.engine?.providerCount ?? 0} />
-          <EngineMetric label="Planned tasks" value={monitoring.engine?.taskCount ?? 0} />
-          <EngineMetric label="Executable tasks" value={monitoring.engine?.realPollingEnabled ? monitoring.engine?.taskCount ?? 0 : 0} />
-          <EngineMetric label="Continuous" value={monitoring.engine?.policies?.continuous ?? 0} />
-          <EngineMetric label="Event-driven active" value={monitoring.engine?.policies?.eventDriven ?? 0} />
-          <EngineMetric label="Not monitored / cache" value={`${monitoring.engine?.policies?.notMonitored ?? 0} / ${monitoring.engine?.state.length ?? 0}`} />
-        </div>
-      </section>
-      <section className="rounded-lg border bg-card/50 p-4">
         <div className="mb-3 flex items-center gap-2"><Trash2 className="size-4" /><h2 className="font-semibold">Event đã xóa / Lifecycle</h2></div>
         {Object.values(lifecycleOverrides).some((override) => override.status !== 'active') ? (
           <div className="space-y-2">
@@ -438,8 +427,4 @@ export default function TopologySettingsPage() {
       </section>
     </div>
   );
-}
-
-function EngineMetric({ label, value }: { label: string; value: string | number }) {
-  return <div className="rounded border p-3"><p className="text-muted-foreground">{label}</p><b className="mt-1 block">{value}</b></div>;
 }

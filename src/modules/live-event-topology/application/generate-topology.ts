@@ -2,6 +2,7 @@ import type { DeviceRole, Event, GeneratedTopology, TopologyNode, TopologyTempla
 import { topologyTemplates } from '../domain/template-rules';
 import { resolveDeviceCandidate } from '../../device-inventory/application/resolver';
 import type { DeviceInventoryEntry } from '../../device-inventory/domain/models';
+import { managementUrl } from '../../device-inventory/application/management-url';
 
 export const roleSequence: DeviceRole[] = ['signal-source', 'contribution', 'decoder', 'processor', 'encoder', 'transcoder', 'origin', 'distribution', 'unknown'];
 
@@ -27,7 +28,7 @@ export function generateTopology(event: Event, generatedAt: string, inventory: r
   const allocations = event.allocations.filter((allocation) =>
     allocation.deviceCandidates.length > 0 && allocation.role !== 'unknown',
   );
-  const nodes: TopologyNode[] = allocations.flatMap((allocation) =>
+  const candidateNodes: TopologyNode[] = allocations.flatMap((allocation) =>
     allocation.deviceCandidates.map((candidate) => {
       const resolution = inventory.length > 0
         ? resolveDeviceCandidate(event, allocation, candidate, inventory)
@@ -53,11 +54,14 @@ export function generateTopology(event: Event, generatedAt: string, inventory: r
         vlan: allocation.kind === 'signal-source' ? candidate.name.startsWith('9.') ? 62 : candidate.name.startsWith('10.') ? 50 : undefined : undefined,
         deviceId: resolution?.device?.id ?? candidate.deviceId,
         managementIp: resolution?.device?.managementAddress ?? candidate.managementIp,
+        managementUrl: resolution?.device ? managementUrl(resolution.device) : undefined,
         site: resolution?.device?.site ?? candidate.site ?? event.site,
         jobId: allocation.jobCandidates[0]?.name,
         jobIds: allocation.jobCandidates.length > 0
           ? allocation.jobCandidates.map((job) => job.name)
           : undefined,
+        channelNames: allocation.channelNames,
+        outputReferences: allocation.outputReferences,
         branch: allocation.branch,
         origin: 'generated',
         evidence: allocation.sourceCoordinate,
@@ -75,6 +79,22 @@ export function generateTopology(event: Event, generatedAt: string, inventory: r
     }),
   );
 
+  const nodes = [...candidateNodes.reduce((grouped, node) => {
+    const key = node.deviceId ?? node.id;
+    const existing = grouped.get(key);
+    if (!existing) {
+      grouped.set(key, node);
+      return grouped;
+    }
+    grouped.set(key, {
+      ...existing,
+      channelNames: [...new Set([...(existing.channelNames ?? []), ...(node.channelNames ?? [])])],
+      outputReferences: [...new Map([...(existing.outputReferences ?? []), ...(node.outputReferences ?? [])].map((item) => [`${item.reference}:${item.vlan ?? ''}`, item])).values()],
+      jobIds: [...new Set([...(existing.jobIds ?? []), ...(node.jobIds ?? [])])],
+    });
+    return grouped;
+  }, new Map<string, TopologyNode>()).values()];
+
   let ambiguousConnections = 0;
   const jobsOverlap = (from: TopologyNode, to: TopologyNode) =>
     Boolean(from.jobIds?.some((job) => to.jobIds?.includes(job)));
@@ -89,7 +109,10 @@ export function generateTopology(event: Event, generatedAt: string, inventory: r
       .filter((to) => {
         if (from.resolutionStatus === 'logical-group' || to.resolutionStatus === 'logical-group') return false;
         const branchCompatible = from.branch === 'unknown' || to.branch === 'unknown' || from.branch === to.branch;
-        if (!branchCompatible || from.site !== to.site) return false;
+        if (!branchCompatible) return false;
+        if (from.site !== to.site
+          && from.resolutionStatus !== 'resolved'
+          && to.resolutionStatus !== 'resolved') return false;
         if (jobsOverlap(from, to) || hasReferenceEvidence(from, to)) return true;
         return fromNodes.length === 1 || toNodes.length === 1;
       })

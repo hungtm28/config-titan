@@ -1,24 +1,37 @@
 param(
     [string]$Root,
-    [string]$RuntimeEnvironmentPath
+    [string]$RuntimeEnvironmentPath,
+    [switch]$SkipLock
 )
 
 . (Join-Path $PSScriptRoot 'deployment-common.ps1')
 $Root = Resolve-DeploymentRoot $Root
-$deploymentLock = Enter-DeploymentLock $Root
+$deploymentLock = if ($SkipLock) { $null } else { Enter-DeploymentLock $Root }
 try {
 if (-not $RuntimeEnvironmentPath) {
     $RuntimeEnvironmentPath = Join-Path $Root 'config\runtime.env'
 }
 Import-RuntimeEnvironment $RuntimeEnvironmentPath
 
-if ($env:HEADEND_MONITORING_REAL_POLLING_ENABLED -ne '0') {
-    throw 'Deployment preparation requires HEADEND_MONITORING_REAL_POLLING_ENABLED=0.'
+$monitoringConfigurationValid = $true
+try {
+    Assert-MonitoringStartupConfiguration
 }
-if ($env:HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS -ne 'hn-transcoder-191') {
+catch {
+    if ($env:HEADEND_TITAN_LIVE_CONFIG_PATH -and
+        $env:HEADEND_MONITORING_REAL_POLLING_ENABLED -eq '1') {
+        $monitoringConfigurationValid = $false
+        $env:HEADEND_MONITORING_REAL_POLLING_ENABLED = '0'
+        Write-Warning ("Monitoring disabled for this start because multi-device configuration is invalid: {0}" -f $_.Exception.Message)
+    }
+    else {
+        throw
+    }
+}
+if ($monitoringConfigurationValid -and $env:HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS -ne 'hn-transcoder-191') {
     throw 'TITAN Live allowlist must contain only hn-transcoder-191.'
 }
-if ($env:HEADEND_TITAN_LIVE_TLS_VERIFY -ne '1') {
+if ($monitoringConfigurationValid -and $env:HEADEND_TITAN_LIVE_TLS_VERIFY -ne '1') {
     throw 'TITAN Live TLS verification must remain enabled.'
 }
 if ($env:HOSTNAME -ne '127.0.0.1' -and $env:HOSTNAME -ne 'localhost') {
@@ -65,8 +78,20 @@ cmd.exe /c "mklink /J `"$appPath`" `"$releasePath`"" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Failed to create application junction.' }
 
 $logPath = Join-Path $Root "logs\headend-studio-$(Get-Date -Format 'yyyyMMdd').log"
-$node = (Get-Command node.exe -ErrorAction Stop).Source
-$arguments = @((Join-Path $appPath 'node_modules\next\dist\bin\next'), 'start', '-H', $env:HOSTNAME, '-p', $env:PORT)
+$standaloneServer = Join-Path $appPath 'server.js'
+$portableNode = Join-Path $appPath 'runtime\node.exe'
+if (Test-Path -LiteralPath $standaloneServer -PathType Leaf) {
+    if (-not (Test-Path -LiteralPath $portableNode -PathType Leaf)) {
+        throw 'Standalone release is missing its portable Node runtime.'
+    }
+    $node = $portableNode
+    $arguments = @($standaloneServer)
+}
+else {
+    $node = (Get-Command node.exe -ErrorAction Stop).Source
+    $arguments = @((Join-Path $appPath 'node_modules\next\dist\bin\next'), 'start', '-H', $env:HOSTNAME, '-p', $env:PORT)
+}
+$arguments += @()
 $process = Start-Process -FilePath $node -ArgumentList $arguments -WorkingDirectory $appPath `
     -RedirectStandardOutput $logPath -RedirectStandardError "$logPath.error" -PassThru -WindowStyle Hidden
 $process.Id | Set-Content -LiteralPath $pidPath -Encoding ASCII
@@ -96,6 +121,8 @@ if (-not $ready) {
 Write-Output "Started Headend Studio PID $($process.Id) on $($env:HOSTNAME):$($env:PORT)."
 }
 finally {
-    $deploymentLock.ReleaseMutex()
-    $deploymentLock.Dispose()
+    if ($deploymentLock) {
+        $deploymentLock.ReleaseMutex()
+        $deploymentLock.Dispose()
+    }
 }

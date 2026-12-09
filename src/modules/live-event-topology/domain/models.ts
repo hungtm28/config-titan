@@ -48,6 +48,14 @@ export interface EventAllocation {
   deviceCandidates: DeviceCandidate[];
   jobCandidates: JobCandidate[];
   warnings: string[];
+  rawValue?: string;
+  channelNames?: string[];
+  outputReferences?: OutputReference[];
+}
+
+export interface OutputReference {
+  reference: string;
+  vlan?: 50 | 62;
 }
 
 export interface DeviceCandidate {
@@ -56,6 +64,7 @@ export interface DeviceCandidate {
   branch: Branch;
   confidence: Confidence;
   managementIp?: string;
+  managementUrl?: string;
   site?: Event['site'];
   siteEvidence?: 'explicit' | 'inherited';
 }
@@ -133,7 +142,10 @@ export interface TopologyNode {
   deviceId?: string;
   jobId?: string;
   jobIds?: string[];
+  channelNames?: string[];
+  outputReferences?: OutputReference[];
   managementIp?: string;
+  managementUrl?: string;
   site?: Event['site'];
   branch: Branch;
   origin: 'generated' | 'manual';

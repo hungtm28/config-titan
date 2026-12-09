@@ -6,10 +6,12 @@ import { evaluateAlarms } from '../application/evaluate-alarms';
 import { generateTopology } from '../application/generate-topology';
 import { mergeTopologyOverride, normalizeTopologyOverride } from '../application/topology-override';
 import { migrateLifecycle } from '../application/lifecycle-migration';
-import { visibleEventsForSite } from '../application/event-site';
+import { visibleEventsForSite, type EventSiteFilter } from '../application/event-site';
 import { monitoringDeviceIds } from '../application/monitoring-inventory';
 import type { DeviceInventoryEntry } from '../../device-inventory/domain/models';
 import type { Alarm, DeviceState, Event, GeneratedTopology, EventHealth, TopologyOverrideDelta } from '../domain/models';
+import { useMonitoringClient } from '../../monitoring-core/ui/monitoring-provider';
+import { aggregateDailyAlarms, type DailyAlarm } from '../application/daily-alarms';
 
 export type SimulationScenario =
   | 'normal'
@@ -51,6 +53,7 @@ interface WorkspaceValue {
   topologies: GeneratedTopology[];
   alarms: Alarm[];
   health: EventHealth[];
+  dailyAlarms: DailyAlarm[];
   scenario: SimulationScenario;
   setScenario: React.Dispatch<React.SetStateAction<SimulationScenario>>;
   selectedEventId: string;
@@ -67,6 +70,8 @@ interface WorkspaceValue {
   setAutoSwitch: React.Dispatch<React.SetStateAction<boolean>>;
   pinnedId?: string;
   setPinnedId: React.Dispatch<React.SetStateAction<string | undefined>>;
+  eventSiteFilter: EventSiteFilter;
+  setEventSiteFilter: React.Dispatch<React.SetStateAction<EventSiteFilter>>;
   sourceStatus: WorkspaceSourceStatus;
   setSourceStatus: React.Dispatch<React.SetStateAction<WorkspaceSourceStatus>>;
   sourceConfig: WorkspaceSourceConfig;
@@ -103,6 +108,7 @@ export type EventLifecycleOverride = {
 
 const WorkspaceContext = createContext<WorkspaceValue | null>(null);
 const lifecycleKey = 'headend-studio:topology:event-lifecycle:v1';
+const selectionKey = 'headend-studio:topology:selection:v1';
 type SharedWorkspaceState = {
   revision: number;
   updatedAt: string;
@@ -112,6 +118,7 @@ type SharedWorkspaceState = {
 };
 
 export function TopologyWorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const monitoring = useMonitoringClient();
   const [events, setEvents] = useState<Event[]>(mockEvents);
   const [selectedEventId, setSelectedEventId] = useState(mockEvents[0].id);
   const [monitoringDate, setMonitoringDate] = useState(mockEvents[0].checklistDate);
@@ -124,6 +131,7 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
     eventCount: mockEvents.length,
     worksheetCount: 1,
   });
+  const [eventSiteFilter, setEventSiteFilter] = useState<EventSiteFilter>('HN');
   const [sourceConfig, setSourceConfig] = useState<WorkspaceSourceConfig>({
     type: 'local-xlsx',
     fileUrl: '',
@@ -140,8 +148,9 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   const [workspaceSyncStatus, setWorkspaceSyncStatus] = useState<'loading' | 'ready' | 'stale' | 'unavailable' | 'conflict'>('loading');
   const [workspaceRefreshMs, setWorkspaceRefreshMs] = useState(5_000);
   const workspaceRevisionRef = useRef(0);
+  const selectionHydratedRef = useRef(false);
   const generatedTopologies = useMemo(
-    () => visibleEventsForSite(events).map((event) => {
+    () => visibleEventsForSite(events, eventSiteFilter).map((event) => {
       const topology = generateTopology(event, new Date(0).toISOString(), inventory);
       return lifecycleOverrides[event.id]?.status === 'ended'
         ? {
@@ -151,7 +160,7 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
           }
         : topology;
     }),
-    [events, inventory, lifecycleOverrides],
+    [eventSiteFilter, events, inventory, lifecycleOverrides],
   );
   const topologies = useMemo(
     () => generatedTopologies.map((topology) => {
@@ -176,10 +185,41 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
     const monitored = topologies.filter((topology) =>
       lifecycleOverrides[topology.eventId]?.status !== 'ended'
       && lifecycleOverrides[topology.eventId]?.status !== 'deleted'
-      && visibleEventsForSite(events).some((event) => event.id === topology.eventId && event.checklistDate === monitoringDate),
+      && visibleEventsForSite(events, eventSiteFilter).some((event) => event.id === topology.eventId && event.checklistDate === monitoringDate),
     );
-    return evaluateAlarms(monitored, scenarioStates(monitored, scenario, now), [], now);
-  }, [events, monitoringDate, topologies, scenario, lifecycleOverrides]);
+    const monitoringStates = [...monitoring.byDevice.values()].flatMap((state) => {
+      const alarmObservation = state.capabilities.alarms?.observation;
+      const alarms = alarmObservation?.alarms ?? [];
+      const highestSeverity = alarms.some((alarm) => alarm.severity === 'critical')
+        ? 'critical'
+        : alarms.some((alarm) => alarm.severity === 'warning')
+          ? 'warning'
+          : null;
+      if (!highestSeverity) return [];
+      return [{
+        deviceId: state.deviceId,
+        state: highestSeverity === 'critical' ? 'offline' as const : 'warning' as const,
+        observedAt: alarmObservation?.observedAt ?? state.updatedAt ?? now,
+        providerId: alarmObservation?.providerId ?? 'monitoring',
+        reason: state.capabilities.alarms?.freshness === 'stale'
+          ? 'Last known monitoring alarm (stale)'
+          : undefined,
+      }];
+    });
+    const simulated = scenarioStates(monitored, scenario, now);
+    const states = scenario === 'normal'
+      ? monitoringStates
+      : [...monitoringStates, ...simulated];
+    return evaluateAlarms(monitored, states, [], now);
+  }, [eventSiteFilter, events, monitoring.byDevice, monitoringDate, topologies, scenario, lifecycleOverrides]);
+  const dailyAlarms = useMemo(() => aggregateDailyAlarms({
+    monitoring: monitoring.byDevice,
+    inventory,
+    events,
+    topologies,
+    monitoringDate,
+    lifecycle: lifecycleOverrides,
+  }), [events, inventory, lifecycleOverrides, monitoring.byDevice, monitoringDate, topologies]);
 
   useEffect(() => {
     let active = true;
@@ -193,6 +233,78 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const hydrateDriveSnapshot = async () => {
+      try {
+        const response = await fetch('/api/topology/drive/status', { cache: 'no-store' });
+        if (!response.ok) return;
+        const result = await response.json() as {
+          status: string;
+          eventCount?: number;
+          worksheetCount?: number;
+          sourceVersion?: string;
+          lastAttempt?: string;
+          lastSuccess?: string;
+          nextSync?: string;
+          error?: string;
+          stale?: boolean;
+          snapshot?: { events: Event[] };
+        };
+        if (!active || !result.snapshot?.events.length) return;
+        setEvents(result.snapshot.events);
+        setSourceStatus({
+          type: 'google-drive-xlsx',
+          status: result.status === 'connected' ? 'connected' : result.status === 'stale' ? 'stale' : result.status === 'no-data' ? 'error' : 'unknown',
+          lastAttempt: result.lastAttempt,
+          lastSuccessfulSync: result.lastSuccess,
+          nextSync: result.nextSync,
+          error: result.error,
+          stale: result.stale,
+          eventCount: result.eventCount ?? result.snapshot.events.length,
+          worksheetCount: new Set(result.snapshot.events.map((event) => event.sourceCoordinates[0]?.worksheet).filter(Boolean)).size,
+          sourceVersion: result.sourceVersion,
+        });
+        const selected = result.snapshot.events.find((event) => event.id === selectedEventId)
+          ?? result.snapshot.events.find((event) => event.checklistDate === monitoringDate)
+          ?? result.snapshot.events.find((event) => event.checklistDate >= monitoringDate)
+          ?? result.snapshot.events[0];
+        if (selected) {
+          setSelectedEventId(selected.id);
+          setMonitoringDate(selected.checklistDate);
+        }
+      } catch {
+        return;
+      }
+    };
+    void hydrateDriveSnapshot();
+    const onFocus = () => void hydrateDriveSnapshot();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [monitoringDate, selectedEventId]);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(selectionKey);
+      if (stored) {
+        const parsed = JSON.parse(stored) as { selectedEventId?: string; monitoringDate?: string };
+        if (parsed.selectedEventId) setSelectedEventId(parsed.selectedEventId);
+        if (parsed.monitoringDate) setMonitoringDate(parsed.monitoringDate);
+      }
+    } catch {
+      window.localStorage.removeItem(selectionKey);
+    }
+    selectionHydratedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!selectionHydratedRef.current) return;
+    window.localStorage.setItem(selectionKey, JSON.stringify({ selectedEventId, monitoringDate }));
+  }, [monitoringDate, selectedEventId]);
 
   const applySharedWorkspace = useCallback((state: SharedWorkspaceState) => {
     if (state.revision < workspaceRevisionRef.current) return false;
@@ -373,7 +485,7 @@ export function TopologyWorkspaceProvider({ children }: { children: React.ReactN
   };
 
   return (
-    <WorkspaceContext.Provider value={{ workspaceRevision, workspaceUpdatedAt, workspaceSyncStatus, refreshWorkspace, importLocalWorkspace, events, setEvents, topologies, alarms, health, scenario, setScenario, selectedEventId, setSelectedEventId, saveTopology, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig }}>
+    <WorkspaceContext.Provider value={{ workspaceRevision, workspaceUpdatedAt, workspaceSyncStatus, refreshWorkspace, importLocalWorkspace, events, setEvents, topologies, alarms, dailyAlarms, health, scenario, setScenario, selectedEventId, setSelectedEventId, saveTopology, lifecycleOverrides, setEventEnded, setEventDeleted, monitoringDate, setMonitoringDate, operationalCutoff, setOperationalCutoff, autoSwitch, setAutoSwitch, pinnedId, setPinnedId, eventSiteFilter, setEventSiteFilter, sourceStatus, setSourceStatus, sourceConfig, setSourceConfig }}>
       {children}
     </WorkspaceContext.Provider>
   );

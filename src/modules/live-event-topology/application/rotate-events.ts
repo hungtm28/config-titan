@@ -40,6 +40,16 @@ export function rotateEvents(
       ?? health.find((entry) => entry.alarmIds.includes(newCritical.id))?.eventId;
     if (targetEventId) return { eventId: targetEventId, reason: 'critical', intervalMs: safeInterval };
   }
+  const newWarning = alarms.find((alarm) =>
+    alarm.severity === 'warning'
+    && !alarm.acknowledgedAt
+    && !state.acknowledgedAlarmIds.has(alarm.id),
+  );
+  if (newWarning) {
+    const targetEventId = newWarning.eventId
+      ?? health.find((entry) => entry.alarmIds.includes(newWarning.id))?.eventId;
+    if (targetEventId) return { eventId: targetEventId, reason: 'critical', intervalMs: safeInterval };
+  }
 
   const ordered = [...health].sort((a, b) => healthRank[b.health] - healthRank[a.health] || a.eventId.localeCompare(b.eventId));
   if (ordered.length === 0) return { reason: 'no-events', intervalMs: safeInterval };

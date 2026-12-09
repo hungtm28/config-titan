@@ -27,12 +27,23 @@ export function hydrateInventoryAddresses(value: unknown, controlSubnet?: string
     devices: document.devices.map((item) => {
       if (!item || typeof item !== 'object') return item;
       const device = item as { managementAddress?: unknown; managementSuffix?: unknown };
-      if (device.managementAddress === null && device.managementSuffix !== undefined) {
+      const managementAddressMissing = device.managementAddress === null
+        || device.managementAddress === undefined
+        || (typeof device.managementAddress === 'string' && device.managementAddress.trim().length === 0);
+      if (managementAddressMissing && device.managementSuffix !== undefined) {
         const { managementSuffix, ...rest } = device as typeof device & Record<string, unknown>;
         return { ...rest, managementAddress: combineControlSubnetSuffix(controlSubnet, managementSuffix) };
       }
+
       const { managementSuffix: _suffix, ...rest } = device as typeof device & Record<string, unknown>;
       return rest;
     }),
   };
 }
+
+export function parseAndValidateInventory(raw: string, controlSubnet?: string) {
+  const value: unknown = JSON.parse(raw.replace(/^\uFEFF/, ''));
+  return validateInventoryDocument(hydrateInventoryAddresses(value, controlSubnet));
+}
+
+import { validateInventoryDocument } from './schema';

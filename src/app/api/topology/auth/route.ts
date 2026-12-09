@@ -6,6 +6,7 @@ import {
   internalSessionConfiguration,
   readSession,
 } from '@/modules/live-event-topology/server/internal-session';
+import { sameOriginMutation, workspaceCrossOrigin } from '@/modules/shared-workspace/server/security';
 
 export async function GET(request: Request) {
   const role = readSession(request);
@@ -17,6 +18,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!sameOriginMutation(request)) return workspaceCrossOrigin();
   if (!internalSessionConfiguration()) {
     return NextResponse.json(
       { authenticated: false, message: 'Internal session chưa được cấu hình ở server.' },
@@ -37,7 +39,8 @@ export async function POST(request: Request) {
   );
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  if (!sameOriginMutation(request)) return workspaceCrossOrigin();
   return new NextResponse(
     JSON.stringify({ authenticated: false }),
     { status: 200, headers: { 'Content-Type': 'application/json', 'Set-Cookie': clearSessionCookie() } },

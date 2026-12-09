@@ -9,6 +9,7 @@ type CapabilityProjection = {
   lastSuccessAt: string | null;
   errorKind: string;
   consecutiveFailures: number;
+  error: string | null;
   observedAt: string | null;
   observation?: DeviceObservation;
 };
@@ -23,6 +24,67 @@ type MonitoringResponse = {
   startedAt: string | null;
   providerCount: number;
   taskCount: number;
+  executableTaskCount: number;
+  skippedTasks: Record<string, number>;
+  taskDiagnostics: Array<{
+    id: string;
+    deviceId: string;
+    providerId: string;
+    capability: MonitoringCapabilityGroup;
+    active: boolean;
+    collectionMode: 'active' | 'idle' | 'unknown';
+    nextRunAt: string;
+    backoffActive: boolean;
+    requestCount: number;
+    skippedCount: number;
+    lastLatencyMs: number | null;
+    collectionDurationMs: number | null;
+    scheduleDelayMs: number;
+    coalescedCycleCount: number;
+    effectiveIntervalMs: number | null;
+  }>;
+  schedulerDiagnostics: null | {
+    concurrency: number;
+    maximumActive: number;
+    averageQueueDepth: number;
+    averageWorkerUtilization: number;
+    dispatchNoopCount: number;
+    deadlineMissCount: number;
+    identityProgress: { total: number; completed: number; pending: number };
+    effectiveIntervals: Partial<Record<MonitoringCapabilityGroup, { p50: number | null; p95: number | null; p99: number | null }>>;
+  };
+  httpDiagnostics: null | {
+    limit: number;
+    active: number;
+    peak: number;
+    queued: number;
+    completed: number;
+    lastActiveAt: string | null;
+    requestCount: number;
+    requestRatePerMinute: number;
+    averageSemaphoreWaitMs: number;
+    averageUtilization: number;
+    averageEndpointLatencyMs: number | null;
+  };
+  processDiagnostics: null | { cpuUserMicros: number; cpuSystemMicros: number; rssBytes: number };
+  fleet: Array<{
+    site: 'HN' | 'HCM';
+    total: number;
+    approved: number;
+    enabled: number;
+    monitored: number;
+    active: number;
+    idle: number;
+    workloadUnknown: number;
+    reachable: number;
+    unreachable: number;
+    reachabilityUnknown: number;
+    authFailures: number;
+  }>;
+  titanRegistration: null | {
+    totals: { configured: number; approved: number; enabled: number; valid: number };
+    rejected: Array<{ deviceId: string; reason: string }>;
+  };
   policies: null | { continuous: number; eventDriven: number; notMonitored: number };
   state: MonitoringProjection[];
   refreshMs?: number;

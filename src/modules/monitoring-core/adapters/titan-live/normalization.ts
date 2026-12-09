@@ -83,6 +83,7 @@ export function normalizeTitanObservation(capability: DeviceObservation['capabil
   if (capability === 'alarms') {
     return {
       ...base,
+      health: 'unknown',
       alarms: input.alarms?.map((alarm) => ({
         id: alarm.UID ?? `${alarm.Type}:${alarm.Dates.Start}:${alarm.Name}`,
         severity: 'warning' as const,
@@ -93,7 +94,11 @@ export function normalizeTitanObservation(capability: DeviceObservation['capabil
     };
   }
   if (capability === 'input-output') {
-    const activeOutputs = input.states?.reduce((sum, item) => sum + (item.ServiceState.ActiveOutputIndexes?.length ?? 0), 0);
+    const activeOutputs = input.states?.reduce((sum, item) => {
+      const indexes = item.ServiceState.ActiveOutputIndexes;
+      const count = indexes?.reduce<number>((total, entry) => total + (Array.isArray(entry) ? entry.length : 1), 0) ?? 0;
+      return sum + count;
+    }, 0);
     return { ...base, metrics: { workload: {
       ...emptyWorkload(),
       outputCount: activeOutputs ?? null,

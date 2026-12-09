@@ -11,6 +11,7 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 | Batch Configuration Engine — Phase 5A | `src/lib/batch/`, `src/lib/batch-actions.ts` | Engine/validation/export cho nhiều row Configurator; gọi lại `generateJson()`; được giao diện Phase 5B sử dụng. Xem [BATCH_CONFIGURATION_REPORT.md](BATCH_CONFIGURATION_REPORT.md). |
 | Batch Configuration — Phase 5B | `/batch`, `src/components/batch-configuration.tsx`, `src/lib/batch/`, `src/lib/configurator-options.ts` | Chọn Template, IP Type, IP Output (multi-select, mặc định toàn bộ) và Target Sites (HN + HCM / HN Only / HCM Only); tự sinh mọi tổ hợp, hiển thị Generation Summary và Preview File List, tải ZIP `HN/`, `HCM/` kèm `batch-summary.csv/json`, retry tổ hợp lỗi. Có tùy chọn Logo trong Advanced Options. |
 | Advanced JSON Compare | `src/app/compare/`, `src/components/compare/`, `src/lib/comparison/` | File vs Template, File vs File và Template vs Template; structured diff, exact-path ignore, lọc/tìm kiếm, bảng/JSON Path view, CSV/JSON report export. File được xử lý trong browser. |
+| TITAN Job vs Template Compare — internal read-only | `src/app/compare/page.tsx`, `src/modules/titan-configuration/` | Mode nội bộ chọn TITAN Live từ inventory, nạp Job summaries theo yêu cầu và chỉ lấy full Job configuration khi Compare. Synthetic mode phục vụ Development; real read-only yêu cầu Control authorization, approved Monitoring registration và explicit supported software versions. |
 | Template Library — Hidden/Inactive | `/template-library`, `src/components/template-library-table.tsx` | Route và giao diện read-only được giữ nguyên nhưng không có entry Sidebar/Dashboard; Shared Template Catalog và dynamic discovery vẫn hoạt động. |
 | Standard Profile Library — Hidden/Inactive | `/standard-profile-library`, `src/components/standard-profile-library.tsx`, `src/lib/standard-profiles/` | Route, extraction, repository và IndexedDB snapshot cá nhân được giữ nguyên nhưng module không được liệt kê trong giao diện điều hướng. |
 | Audit Profile | `/audit`, `src/components/audit-profile-workspace.tsx`, `src/lib/standard-profiles/audit-display.ts` | Upload JSON, trích xuất/tổng hợp mọi profile, search, Job/codec filter, sort, resize, horizontal scroll và CSV; không đối chiếu reference trên UI. Smart Audit engines được giữ độc lập. |
@@ -20,7 +21,7 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 | Device Inventory — Phase 6D.1 | `/device-inventory`, `src/modules/device-inventory/` | Read-only physical device inventory trên internal server, schema/duplicate validation, HN First resolver và detail/search/filter. Local real inventory nằm ngoài repository/public; không có connector thực tế hoặc monitoring giả. |
 | App Shell / Navigation | `src/components/app-shell.tsx`, `src/components/app-sidebar.tsx`, `src/components/app-header.tsx`, `src/lib/navigation.ts` | Sidebar theo nhóm, active route, collapse/tooltip, header theo ngữ cảnh, responsive navigation; visibility được lọc tập trung; Coming Soon chỉ dành cho planned modules. |
 | Theme | `src/components/theme-provider.tsx`, `src/app/globals.css`, `/settings` | Hỗ trợ Dark/Light/System, Dark mặc định, lưu lựa chọn bằng cookie và đồng bộ System với OS. |
-| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.6.0 lấy từ package metadata; release name là Configuration Intelligence; Template Standard V13 là metadata riêng. |
+| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.7.0 lấy từ package metadata; release name là TITAN Configuration Integration; Template Standard V13 là metadata riêng. |
 | Toast | `src/hooks/use-toast.ts`, UI toast | Thông báo thành công/lỗi; chỉ giữ tối đa một toast trong state. |
 | Genkit dev entrypoint | `src/ai/` | Cấu hình plugin Google GenAI, nhưng không thấy flow/user-facing feature đang gọi. |
 
@@ -65,6 +66,11 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 - Atomic/corrupt-safe JSON state nằm ngoài repo/public; không lưu workbook, credentials, inventory hoặc monitoring observation.
 - LocalStorage migration cần xác nhận và chỉ Operator/Admin; import idempotent, không upload toàn bộ browser tự động.
 - Drive sync/tombstone retention và Monitoring Core event-driven eligibility dùng cùng lifecycle canonical. Cấu hình: [SHARED_WORKSPACE_SETUP.md](SHARED_WORKSPACE_SETUP.md).
+- Final polling policy dùng CPU/RAM 8s, base status/jobs 3s và conditional
+  Input/Output/Alarms 3s chỉ khi Jobs xác nhận workload active. Idle/unknown
+  được thể hiện là skipped/unavailable, không sinh zero alarms hoặc signal loss.
+- Scheduler dùng per-device single-flight, stagger, bounded concurrency và
+  diagnostics request/skip/latency/duration/schedule delay.
 
 ## Monitoring UI Integration — Phase 6D.2c
 
@@ -194,7 +200,16 @@ Trang tải catalog và template từ `public/templates`, tạo input text cho s
 - Sidebar điều hướng Dashboard, các route hoạt động, Checklist bên ngoài, Settings/About; `/ateme` được đánh dấu Legacy.
 - Planned modules chỉ là item không điều hướng, có nhãn Coming Soon; không hiển thị dữ liệu mô phỏng.
 - Settings hiện chỉ có theme preference thực sự hoạt động; About và Status Bar hiển thị riêng App Version và Template Standard.
-- App metadata là Headend Studio v0.5.0 — Configuration Intelligence; JSON Template Standard vẫn là V13.
+- App metadata là Headend Studio v0.7.0 — TITAN Configuration Integration; JSON Template Standard vẫn là V13.
 - Shared UI gồm form controls, dialogs, tables, tabs, menus, sidebar, charts và các primitives Radix/shadcn. Không phải toàn bộ primitive đều được dùng bởi feature.
 - `placeholder-images.json` hiện rỗng; helper placeholder image không tham gia luồng chính.
 - Genkit được cấu hình với model Google GenAI, nhưng không thấy flow nào được import từ `src/ai/dev.ts` hoặc gọi từ các route hiện tại.
+## Dual-site Inventory & Encoder Allocation — Phase 6D.1c
+
+- Physical inventory: 56 devices, HN 28/HCM 28; HN remains the default Event
+  view and HCM/All are explicit filters.
+- Encoder Checklist allocations preserve physical suffix, channels and
+  abbreviated VLAN references; one physical Encoder node aggregates channels.
+- Resolved management IP values are clickable with family-specific safe URLs.
+- Inventory shows CPU/RAM/Jobs/Alarms and monitoring availability while
+  unobserved provider state remains Unknown/No Data.

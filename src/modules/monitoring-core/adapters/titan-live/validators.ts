@@ -33,7 +33,10 @@ const serviceStateSchema = z.object({
   State: z.enum(['Stopped', 'Encoding', 'Starting', 'Invalid', 'Pending']).optional(),
   ActiveInputIndex: z.array(z.number().int()).optional(),
   MainInputStatus: z.array(z.number().int()).optional(),
-  ActiveOutputIndexes: z.array(z.number().int()).optional(),
+  ActiveOutputIndexes: z.union([
+    z.array(z.number().int()),
+    z.array(z.array(z.number().int())),
+  ]).optional(),
   MainOutputStatus: z.array(z.array(z.number().int())).optional(),
   Streaming: z.boolean().optional(),
 });
@@ -54,7 +57,20 @@ export const titanServiceMonitoringSchema = z.array(z.object({
   Monitoring: z.enum(['Offline', 'Stopping', 'Online', 'Starting', 'Down', 'Pending', 'Critical', 'Warning', 'Error']),
 }));
 
-export const titanAlarmCountSchema = z.number().int().nonnegative();
+export const titanAlarmCountSchema: z.ZodType<number, z.ZodTypeDef, unknown> = z.preprocess((value) => {
+  if (typeof value === 'number') return value;
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const numericEntries = Object.entries(value).filter((entry) => {
+      const key = entry[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+      return ['count', 'number', 'opened', 'open', 'nbopened', 'openednumber'].includes(key)
+        && typeof entry[1] === 'number'
+        && Number.isInteger(entry[1])
+        && entry[1] >= 0;
+    });
+    if (numericEntries.length === 1) return numericEntries[0][1];
+  }
+  return value;
+}, z.number().int().nonnegative());
 
 export const titanAlarmsSchema = z.array(z.object({
   UID: z.string().optional(),

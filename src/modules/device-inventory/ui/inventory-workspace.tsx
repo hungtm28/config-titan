@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Database, Search, Server, ShieldCheck } from 'lucide-react';
+import { Database, ExternalLink, Search, Server, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -11,8 +11,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { DeviceInventoryEntry } from '../domain/models';
 import { monitoringProjectionForNode, useMonitoringClient } from '../../monitoring-core/ui/monitoring-provider';
+import { managementUrl } from '../application/management-url';
+import { MonitoringDiagnostics } from '../../monitoring-core/ui/monitoring-diagnostics';
 
-type RelatedEvent = { eventId: string; title: string; checklistDate: string; jobs: string[] };
+type RelatedEvent = { eventId: string; title: string; checklistDate: string; jobs: string[]; channels?: string[]; outputReferences?: Array<{ reference: string; vlan?: number }> };
+function formatPercent(value: number | null | undefined) {
+  return value === null || value === undefined ? '—' : `${value.toFixed(1)}%`;
+}
+function formatGiB(value: number | null | undefined) {
+  return value === null || value === undefined ? '—' : `${(value / 1024 ** 3).toFixed(1)} GiB`;
+}
 type InventoryResponse = {
   configured: boolean;
   reason?: 'not-configured' | 'invalid-configuration';
@@ -56,8 +64,10 @@ export function InventoryWorkspace() {
   const [site, setSite] = useState('all');
   const [block, setBlock] = useState('all');
   const [family, setFamily] = useState('all');
+  const [availability, setAvailability] = useState('all');
   const [selectedId, setSelectedId] = useState<string>();
   const [resolutionFilter, setResolutionFilter] = useState('all');
+  const [inventoryTab, setInventoryTab] = useState<'devices' | 'engine' | 'resolver'>('devices');
   const unresolved = data?.unresolvedBreakdown ?? [];
   const filteredUnresolved = unresolved.filter((item) =>
     resolutionFilter === 'all'
@@ -85,8 +95,13 @@ export function InventoryWorkspace() {
     return (!search || text.includes(search.toLowerCase()))
       && (site === 'all' || device.site === site)
       && (block === 'all' || device.block === block)
-      && (family === 'all' || device.productFamily === family);
-  }), [block, devices, family, search, site]);
+      && (family === 'all' || device.productFamily === family)
+      && (availability === 'all'
+        || availability === 'enabled' && device.monitoringEnabled
+        || availability === 'not-enabled' && !device.monitoringEnabled
+        || availability === 'continuous' && device.monitoringScope === 'continuous'
+        || availability === 'event-driven' && device.monitoringScope === 'event-driven');
+  }), [availability, block, devices, family, search, site]);
   const selected = devices.find((device) => device.id === selectedId);
   const selectedMonitoring = monitoringProjectionForNode(selected?.id, monitoring.byDevice);
   const related = selected ? data?.related?.[selected.id] ?? [] : [];
@@ -117,19 +132,36 @@ export function InventoryWorkspace() {
           <div className="grid gap-3 sm:grid-cols-3">
             <Metric label="Total devices" value={data?.counts?.total ?? 0} />
             <Metric label="HN devices" value={data?.counts?.hn ?? 0} />
-            <Metric label="HCM shared devices" value={data?.counts?.hcm ?? 0} />
+            <Metric label="HCM devices" value={data?.counts?.hcm ?? 0} />
           </div>
           <div className="rounded border bg-card/50 p-3 text-xs text-muted-foreground">
             Monitoring client: <b className="text-foreground">{monitoring.status}</b>
             {' · '}Last update: {monitoring.lastUpdatedAt ?? '—'}
             {' · '}Real polling: {monitoring.engine?.realPollingEnabled ? 'Enabled' : 'Disabled'}
           </div>
+          <div className="flex flex-wrap gap-2 rounded-lg border bg-card/50 p-1">
+            {[
+              ['devices', 'Devices'],
+              ['engine', 'Monitoring Engine'],
+              ['resolver', 'Checklist Resolver'],
+            ].map(([value, label]) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={inventoryTab === value ? 'default' : 'ghost'}
+                onClick={() => setInventoryTab(value as typeof inventoryTab)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          {inventoryTab === 'engine' && <MonitoringDiagnostics />}
           {data?.source === 'synthetic' && (
             <p className="rounded border border-cyan-500/30 bg-cyan-500/5 p-3 text-xs text-cyan-500">
               SYNTHETIC MODE — dữ liệu sử dụng documentation addresses; không phải inventory vận hành thật.
             </p>
           )}
-          {data?.resolutionSummary && (
+          {inventoryTab === 'resolver' && data?.resolutionSummary && (
             <section className="rounded-lg border bg-card/50 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -192,8 +224,8 @@ export function InventoryWorkspace() {
               )}
             </section>
           )}
-          <section className="rounded-lg border bg-card/50">
-            <div className="grid gap-3 border-b p-4 md:grid-cols-[minmax(220px,1fr)_repeat(3,180px)]">
+          {inventoryTab === 'devices' && <section className="rounded-lg border bg-card/50">
+            <div className="grid gap-3 border-b p-4 md:grid-cols-[minmax(220px,1fr)_repeat(4,150px)]">
               <label className="relative">
                 <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
                 <Input className="pl-9" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, ID, hostname, address" />
@@ -201,19 +233,22 @@ export function InventoryWorkspace() {
               <Filter label="Site" value={site} setValue={setSite} options={['HN', 'HCM']} />
               <Filter label="Block" value={block} setValue={setBlock} options={['gateway', 'decoder', 'encoder', 'transcoder', 'nea-live']} />
               <Filter label="Product" value={family} setValue={setFamily} options={['TITAN Edge', 'TITAN Live', 'NEA-Live']} />
+              <Filter label="Monitoring" value={availability} setValue={setAvailability} options={['enabled', 'not-enabled', 'continuous', 'event-driven']} />
             </div>
             <Table containerClassName="max-h-[60vh]">
               <TableHeader><TableRow>
                 <TableHead>Device</TableHead><TableHead>Management IP</TableHead><TableHead>Site / Block</TableHead>
-                <TableHead>Product</TableHead><TableHead>Reachability / Health</TableHead><TableHead>Workload / Freshness</TableHead><TableHead>Monitoring</TableHead><TableHead>Discovery</TableHead>
+                <TableHead>Product</TableHead><TableHead>CPU / RAM</TableHead><TableHead>Jobs / Alarms</TableHead><TableHead>Reachability / Health</TableHead><TableHead>Workload / Freshness</TableHead><TableHead>Monitoring</TableHead><TableHead>Discovery</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {filtered.map((device) => (
                   <TableRow key={device.id} className="cursor-pointer" onClick={() => setSelectedId(device.id)} data-state={selectedId === device.id ? 'selected' : undefined}>
                     <TableCell><p className="font-medium">{device.displayName}</p><p className="text-[10px] text-muted-foreground">{device.id}</p></TableCell>
-                    <TableCell className="font-mono text-xs">{device.managementAddress ?? 'Unknown'}</TableCell>
+                    <TableCell className="font-mono text-xs"><ManagementLink device={device} /></TableCell>
                     <TableCell>{device.site} · {device.block}</TableCell>
                     <TableCell>{device.productFamily}</TableCell>
+                    <TableCell>{formatPercent(monitoring.byDevice.get(device.id)?.capabilities.resources?.observation?.metrics?.cpu?.utilizationPercent)} / {formatPercent(monitoring.byDevice.get(device.id)?.capabilities.resources?.observation?.metrics?.memory?.utilizationPercent)}</TableCell>
+                    <TableCell>{monitoring.byDevice.get(device.id)?.capabilities.jobs?.observation?.metrics?.workload?.runningJobCount ?? '—'} / {monitoring.byDevice.get(device.id)?.capabilities.jobs?.observation?.metrics?.workload?.totalJobCount ?? '—'} · {monitoring.byDevice.get(device.id)?.capabilities.alarms?.observation?.alarms?.length ?? '—'}</TableCell>
                     <TableCell>{monitoring.byDevice.get(device.id)?.reachability ?? 'unknown'} / {monitoring.byDevice.get(device.id)?.health ?? 'unknown'}</TableCell>
                     <TableCell>{monitoring.byDevice.get(device.id)?.workload ?? 'unknown'} / {monitoring.byDevice.get(device.id)?.freshness ?? 'no-data'}</TableCell>
                     <TableCell><Badge variant="outline">{device.monitoringScope}</Badge></TableCell>
@@ -223,8 +258,8 @@ export function InventoryWorkspace() {
               </TableBody>
             </Table>
             {filtered.length === 0 && <p className="p-6 text-center text-sm text-muted-foreground">No devices match the current filters.</p>}
-          </section>
-          {selected && (
+          </section>}
+          {inventoryTab === 'devices' && selected && (
             <section className="grid gap-4 rounded-lg border bg-card/50 p-4 lg:grid-cols-2">
               <div>
                 <p className="text-xs uppercase tracking-wider text-muted-foreground">Device detail</p>
@@ -233,6 +268,7 @@ export function InventoryWorkspace() {
                   <dt className="text-muted-foreground">Identity</dt><dd className="font-mono">{selected.id}</dd>
                   <dt className="text-muted-foreground">Hostname</dt><dd>{selected.hostname ?? 'Unknown'}</dd>
                   <dt className="text-muted-foreground">Management port</dt><dd>{selected.managementPort ?? 'Unknown'}</dd>
+                  <dt className="text-muted-foreground">Management URL</dt><dd><ManagementLink device={selected} /></dd>
                   <dt className="text-muted-foreground">Model / firmware</dt><dd>{selected.model ?? 'Unknown'} · {selected.firmwareVersion ?? 'Unknown'}</dd>
                   <dt className="text-muted-foreground">Provider</dt><dd>{selected.monitoringProvider ?? 'Not assigned'} / {selected.monitoringScope}</dd>
                   <dt className="text-muted-foreground">Observed provider</dt><dd>{selectedMonitoring?.capabilities.identity?.observation?.providerId ?? 'No observation'}</dd>
@@ -241,9 +277,10 @@ export function InventoryWorkspace() {
                   <dt className="text-muted-foreground">Discovery</dt><dd>{selected.discoveryState} · {selected.lastDiscoveredAt ?? 'Never discovered'}</dd>
                   <dt className="text-muted-foreground">Monitoring</dt><dd>{selectedMonitoring?.reachability ?? 'unknown'} · {selectedMonitoring?.health ?? 'unknown'} · {selectedMonitoring?.workload ?? 'unknown'}</dd>
                   <dt className="text-muted-foreground">Freshness</dt><dd>{selectedMonitoring?.freshness ?? 'no-data'} · {selectedMonitoring?.updatedAt ?? 'No observation'}</dd>
-                  <dt className="text-muted-foreground">CPU / RAM</dt><dd>{selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu?.utilizationPercent ?? '—'} / {selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.utilizationPercent ?? '—'}</dd>
+                  <dt className="text-muted-foreground">CPU / RAM</dt><dd>{formatPercent(selectedMonitoring?.capabilities.resources?.observation?.metrics?.cpu?.utilizationPercent)} / {formatPercent(selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.utilizationPercent)}</dd>
+                  <dt className="text-muted-foreground">RAM used / total</dt><dd>{formatGiB(selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.usedBytes)} / {formatGiB(selectedMonitoring?.capabilities.resources?.observation?.metrics?.memory?.totalBytes)}</dd>
                   <dt className="text-muted-foreground">Temperature</dt><dd>{selectedMonitoring?.capabilities.temperature?.observation?.metrics?.temperature?.[0]?.celsius ?? '—'}</dd>
-                  <dt className="text-muted-foreground">Running Jobs</dt><dd>{selectedMonitoring?.capabilities.jobs?.observation?.metrics?.workload?.runningJobCount ?? '—'}</dd>
+                  <dt className="text-muted-foreground">Running / Total Jobs</dt><dd>{selectedMonitoring?.capabilities.jobs?.observation?.metrics?.workload?.runningJobCount ?? '—'} / {selectedMonitoring?.capabilities.jobs?.observation?.metrics?.workload?.totalJobCount ?? '—'}</dd>
                   <dt className="text-muted-foreground">Active alarms</dt><dd>{selectedMonitoring?.capabilities.alarms?.observation?.alarms?.length ?? '—'}</dd>
                 </dl>
               </div>
@@ -254,6 +291,8 @@ export function InventoryWorkspace() {
                     <div key={event.eventId} className="rounded border p-3 text-xs">
                       <p className="font-medium">{event.title}</p>
                       <p className="text-muted-foreground">{event.checklistDate} · {event.jobs.join(', ') || 'No Job identified'}</p>
+                      {event.channels?.length ? <p className="text-muted-foreground">Channels: {event.channels.join(', ')}</p> : null}
+                      {event.outputReferences?.length ? <p className="text-muted-foreground">Outputs: {event.outputReferences.map((output) => `${output.reference}${output.vlan ? ` · VLAN ${output.vlan}` : ''}`).join(', ')}</p> : null}
                     </div>
                   )) : <p className="rounded border border-dashed p-4 text-xs text-muted-foreground">No server snapshot allocation is currently related to this device.</p>}
                 </div>
@@ -268,6 +307,12 @@ export function InventoryWorkspace() {
 
 function Metric({ label, value }: { label: string; value: number }) {
   return <div className="rounded-lg border bg-card/50 p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold">{value}</p></div>;
+}
+
+function ManagementLink({ device }: { device: DeviceInventoryEntry }) {
+  const url = managementUrl(device);
+  if (!url || !device.managementAddress) return <>{device.managementAddress ?? 'Unknown'}</>;
+  return <a className="inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline" href={url} target="_blank" rel="noopener noreferrer" title="Open device management">{device.managementAddress}<ExternalLink className="size-3" /></a>;
 }
 
 function Filter({ label, value, setValue, options }: { label: string; value: string; setValue: (value: string) => void; options: string[] }) {

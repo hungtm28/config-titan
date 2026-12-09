@@ -1,6 +1,7 @@
 param(
     [string]$Root,
-    [Parameter(Mandatory = $true)][string]$SourcePath,
+    [string]$SourcePath,
+    [string]$PackagePath,
     [string]$ReleaseId = (Get-Date -Format 'yyyyMMdd-HHmmss')
 )
 
@@ -10,18 +11,31 @@ $deploymentLock = Enter-DeploymentLock $Root
 try {
 & (Join-Path $PSScriptRoot 'stop.ps1') -Root $Root
 $prepared = $false
+$scriptBackup = Join-Path $Root ("config\deployment-scripts-backup-" + $ReleaseId)
 try {
-    & (Join-Path $PSScriptRoot 'deploy.ps1') -Root $Root -SourcePath $SourcePath -ReleaseId $ReleaseId
+    $deployArguments = @{
+        Root = $Root
+        ReleaseId = $ReleaseId
+        SkipLock = $true
+    }
+    if ($SourcePath) { $deployArguments.SourcePath = $SourcePath }
+    if ($PackagePath) { $deployArguments.PackagePath = $PackagePath }
+    & (Join-Path $PSScriptRoot 'deploy.ps1') @deployArguments
     $prepared = $true
-    & (Join-Path $PSScriptRoot 'start.ps1') -Root $Root
+    $manifest = Get-DeploymentManifest $Root
+    $releaseScripts = Join-Path $Root "releases\$($manifest.current)\scripts\deployment"
+    Sync-DeploymentScripts -Root $Root -SourceDirectory $releaseScripts -BackupDirectory $scriptBackup
+    & (Join-Path $Root 'scripts\deployment\start.ps1') -Root $Root -SkipLock
 }
 catch {
     try {
         if ($prepared) {
-            & (Join-Path $PSScriptRoot 'rollback.ps1') -Root $Root
+            Restore-DeploymentScripts -Root $Root -BackupDirectory $scriptBackup
+            & (Join-Path $Root 'scripts\deployment\rollback.ps1') -Root $Root -SkipLock
         }
         else {
-            & (Join-Path $PSScriptRoot 'start.ps1') -Root $Root
+            Restore-DeploymentScripts -Root $Root -BackupDirectory $scriptBackup
+            & (Join-Path $Root 'scripts\deployment\start.ps1') -Root $Root -SkipLock
         }
     }
     catch {

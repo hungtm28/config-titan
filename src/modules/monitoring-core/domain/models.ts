@@ -10,6 +10,7 @@ export type MonitoringStatus = 'enabled' | 'disabled' | 'not-monitored';
 export type DataQuality = 'verified' | 'provider-reported' | 'estimated' | 'unknown';
 export type ObservationErrorKind = 'none' | 'timeout' | 'network' | 'auth' | 'schema' | 'cancelled' | 'unknown';
 export type ProviderScope = 'device' | 'provider';
+export type CollectionMode = 'active' | 'idle' | 'unknown';
 
 export interface ObservationValue<T> {
   value: T;
@@ -129,6 +130,27 @@ export interface PollingTask {
   nextRunAt: number;
   timeoutMs: number;
   maxRetries: number;
+}
+
+export interface TaskDiagnostic {
+  id: string;
+  deviceId: string;
+  providerId: string;
+  capability: MonitoringCapabilityGroup;
+  active: boolean;
+  collectionMode: CollectionMode;
+  nextRunAt: string;
+  backoffActive: boolean;
+  requestCount: number;
+  skippedCount: number;
+  lastLatencyMs: number | null;
+  collectionDurationMs: number | null;
+  scheduleDelayMs: number;
+  coalescedCycleCount: number;
+  effectiveIntervalMs: number | null;
+  queueWaitMs: number;
+  deviceLockWaitMs: number;
+  deadlineMissCount: number;
 }
 
 export interface MonitoringPolicy {

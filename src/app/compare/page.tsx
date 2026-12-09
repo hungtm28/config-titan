@@ -8,6 +8,8 @@ import {
   GitCompareArrows,
   Loader2,
   Plus,
+  RefreshCw,
+  Server,
   X,
 } from 'lucide-react';
 import { ComparisonResults } from '@/components/compare/comparison-results';
@@ -20,7 +22,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
@@ -50,10 +54,26 @@ import {
   type TemplateCatalogEntry,
 } from '@/lib/template-catalog';
 import { PageHeader } from '@/components/page-header';
+import {
+  DEFAULT_IGNORED_PATHS,
+  IGNORE_PRESETS,
+  resetDefaultIgnoredPaths,
+} from '@/lib/comparison/ignore-presets';
+import {
+  getTitanConfigurationJob,
+  getTitanConfigurationReadMode,
+  listTitanConfigurationDevices,
+  listTitanConfigurationJobs,
+} from '@/modules/titan-configuration/server/actions';
+import type {
+  TitanDeviceSummary,
+  TitanJobSummary,
+} from '@/modules/titan-configuration/domain/models';
 
 type SideSelection =
   | { kind: 'file'; file?: File }
-  | { kind: 'template'; templateName?: string };
+  | { kind: 'template'; templateName?: string }
+  | { kind: 'job'; deviceUid?: string; jobUid?: string; jobName?: string; deviceName?: string };
 
 type LoadedSide = {
   value: JsonValue;
@@ -68,18 +88,12 @@ type CompletedComparison = {
 
 const EMPTY_FILE: SideSelection = { kind: 'file' };
 const EMPTY_TEMPLATE: SideSelection = { kind: 'template' };
-
-const IGNORE_PRESETS = [
-  { label: 'Template Name', group: 'Identity', path: '$[*].Device.Template.Name' },
-  { label: 'Job Name', group: 'Identity', path: '$[*].Name' },
-  { label: 'Input URL', group: 'Input', path: '$[*].Input[*].IPInputList[*].Url' },
-  { label: 'Output Interface', group: 'Output', path: '$[*].Outputs[*][*].Outputs[*].Interface' },
-  { label: 'Output URL', group: 'Output', path: '$[*].Outputs[*][*].Outputs[*].Url' },
-] as const;
+const EMPTY_JOB: SideSelection = { kind: 'job' };
 
 function getDefaultSelections(mode: ComparisonMode): [SideSelection, SideSelection] {
   if (mode === 'file-file') return [{ ...EMPTY_FILE }, { ...EMPTY_FILE }];
   if (mode === 'template-template') return [{ ...EMPTY_TEMPLATE }, { ...EMPTY_TEMPLATE }];
+  if (mode === 'titan-job-template') return [{ ...EMPTY_JOB }, { ...EMPTY_TEMPLATE }];
   return [{ ...EMPTY_FILE }, { ...EMPTY_TEMPLATE }];
 }
 
@@ -87,6 +101,17 @@ async function loadSide(
   selection: SideSelection,
   templates: TemplateCatalogEntry[],
 ): Promise<LoadedSide> {
+  if (selection.kind === 'job') {
+    if (!selection.deviceUid || !selection.jobUid) {
+      throw new Error('Select a TITAN device and Job.');
+    }
+    const job = await getTitanConfigurationJob(selection.deviceUid, selection.jobUid);
+    return {
+      value: job.value as JsonValue,
+      label: `${selection.deviceName ?? selection.deviceUid} · ${job.name}`,
+    };
+  }
+
   if (selection.kind === 'file') {
     if (!selection.file) throw new Error('Select a JSON file for each file input.');
     if (selection.file.size > MAX_JSON_FILE_BYTES) {
@@ -118,6 +143,175 @@ async function loadSide(
   };
 }
 
+function TitanJobInputSelection({
+  selection,
+  onChange,
+}: {
+  selection: Extract<SideSelection, { kind: 'job' }>;
+  onChange: (selection: SideSelection) => void;
+}) {
+  const [devices, setDevices] = React.useState<TitanDeviceSummary[]>([]);
+  const [jobs, setJobs] = React.useState<TitanJobSummary[]>([]);
+  const [isLoadingDevices, setIsLoadingDevices] = React.useState(true);
+  const [isLoadingJobs, setIsLoadingJobs] = React.useState(false);
+  const [refreshVersion, setRefreshVersion] = React.useState(0);
+  const [error, setError] = React.useState<string | null>(null);
+  const [readMode, setReadMode] = React.useState<'synthetic' | 'real-read-only' | null>(null);
+  const requestVersion = React.useRef(0);
+  const onChangeRef = React.useRef(onChange);
+  const selectionRef = React.useRef(selection);
+  onChangeRef.current = onChange;
+  selectionRef.current = selection;
+
+  React.useEffect(() => {
+    let active = true;
+    void getTitanConfigurationReadMode()
+      .then((mode) => {
+        if (active) setReadMode(mode);
+      })
+      .catch(() => {
+        if (active) setReadMode(null);
+      });
+    void listTitanConfigurationDevices()
+      .then((nextDevices) => {
+        if (active) {
+          setDevices(nextDevices);
+          setError(null);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'TITAN inventory unavailable.');
+      })
+      .finally(() => {
+        if (active) setIsLoadingDevices(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const request = ++requestVersion.current;
+    setJobs([]);
+    if (!selection.deviceUid) {
+      setIsLoadingJobs(false);
+      return;
+    }
+    setIsLoadingJobs(true);
+    void listTitanConfigurationJobs(selection.deviceUid)
+      .then((nextJobs) => {
+        if (request === requestVersion.current) {
+          setJobs(nextJobs);
+          if (
+            selectionRef.current.jobUid
+            && !nextJobs.some((job) => job.uid === selectionRef.current.jobUid)
+          ) {
+            onChangeRef.current({
+              kind: 'job',
+              deviceUid: selection.deviceUid,
+              deviceName: selectionRef.current.deviceName,
+            });
+          }
+          setError(null);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (request === requestVersion.current) {
+          setError(cause instanceof Error ? cause.message : 'Could not load TITAN Jobs.');
+        }
+      })
+      .finally(() => {
+        if (request === requestVersion.current) setIsLoadingJobs(false);
+      });
+  }, [refreshVersion, selection.deviceUid]);
+
+  const changeDevice = (deviceUid: string) => {
+    requestVersion.current += 1;
+    const device = devices.find((candidate) => candidate.uid === deviceUid);
+    setJobs([]);
+    onChangeRef.current({
+      kind: 'job',
+      deviceUid,
+      deviceName: device?.name,
+    });
+  };
+
+  const changeJob = (jobUid: string) => {
+    const job = jobs.find((candidate) => candidate.uid === jobUid);
+    onChangeRef.current({
+      ...selection,
+      jobUid,
+      jobName: job?.name,
+    });
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="space-y-1.5">
+        <label htmlFor="titan-device" className="text-xs font-medium text-foreground">TITAN device</label>
+        <Select value={selection.deviceUid ?? ''} onValueChange={changeDevice} disabled={isLoadingDevices || devices.length === 0}>
+          <SelectTrigger id="titan-device" className="h-10">
+            <SelectValue placeholder={isLoadingDevices ? 'Loading inventory...' : 'Select an HN/HCM TITAN...'} />
+          </SelectTrigger>
+          <SelectContent>
+            {(['HN', 'HCM'] as const).map((site) => {
+              const siteDevices = devices.filter((device) => device.site === site);
+              return siteDevices.length ? (
+                <SelectGroup key={site}>
+                  <SelectLabel>{site}</SelectLabel>
+                  {siteDevices.map((device) => (
+                    <SelectItem key={device.uid} value={device.uid}>{device.name}</SelectItem>
+                  ))}
+                </SelectGroup>
+              ) : null;
+            })}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="titan-job" className="text-xs font-medium text-foreground">TITAN Job</label>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-2 text-[11px]"
+            disabled={!selection.deviceUid || isLoadingJobs}
+            onClick={() => setRefreshVersion((version) => version + 1)}
+          >
+            <RefreshCw className={`mr-1 size-3 ${isLoadingJobs ? 'animate-spin' : ''}`} />
+            Refresh Jobs
+          </Button>
+        </div>
+        <Select value={selection.jobUid ?? ''} onValueChange={changeJob} disabled={!selection.deviceUid || isLoadingJobs || jobs.length === 0}>
+          <SelectTrigger id="titan-job" className="h-10">
+            <SelectValue placeholder={isLoadingJobs ? 'Loading Jobs...' : 'Select a Job...'} />
+          </SelectTrigger>
+          <SelectContent>
+            {jobs.map((job) => (
+              <SelectItem key={job.uid} value={job.uid}>
+                <span className="flex items-center gap-2">
+                  <span>{job.name}</span>
+                  <span className={job.state === 'Running' ? 'text-emerald-500' : 'text-muted-foreground'}>
+                    {job.state}
+                  </span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+        <Server className="size-3" />
+        {readMode === 'real-read-only'
+          ? 'Authorized Control read-only mode. Complete Job JSON is loaded only when Compare runs.'
+          : 'Synthetic development mode. No device is contacted.'}
+      </p>
+    </div>
+  );
+}
+
 function InputSelection({
   side,
   selection,
@@ -131,6 +325,10 @@ function InputSelection({
   onChange: (selection: SideSelection) => void;
   onFileTooLarge: (fileName: string) => void;
 }) {
+  if (selection.kind === 'job') {
+    return <TitanJobInputSelection selection={selection} onChange={onChange} />;
+  }
+
   if (selection.kind === 'file') {
     return (
       <div className="space-y-2">
@@ -148,6 +346,7 @@ function InputSelection({
               onChange({ kind: 'file' });
               return;
             }
+
             if (file.size > MAX_JSON_FILE_BYTES) {
               onChange({ kind: 'file' });
               onFileTooLarge(file.name);
@@ -200,12 +399,13 @@ export default function ComparePage() {
   const [comparison, setComparison] = React.useState<CompletedComparison | null>(null);
   const [ignoreInput, setIgnoreInput] = React.useState('');
   const [ignoreInputMode, setIgnoreInputMode] = React.useState<'exact' | 'wildcard'>('exact');
-  const [ignoredPaths, setIgnoredPaths] = React.useState<string[]>([]);
+  const [ignoredPaths, setIgnoredPaths] = React.useState<string[]>([...DEFAULT_IGNORED_PATHS]);
   const [ignoreRulesEnabled, setIgnoreRulesEnabled] = React.useState(true);
   const [ignoreRulesOpen, setIgnoreRulesOpen] = React.useState(false);
   const [manualMappings, setManualMappings] = React.useState<ManualJobMapping[]>([]);
   const [manualSourceIndex, setManualSourceIndex] = React.useState('');
   const [manualReferenceIndex, setManualReferenceIndex] = React.useState('');
+  const compareRequestVersion = React.useRef(0);
   const { toast } = useToast();
 
   React.useEffect(() => {
@@ -235,11 +435,12 @@ export default function ComparePage() {
   }, [toast]);
 
   const clearComparison = React.useCallback(() => {
+    compareRequestVersion.current += 1;
+    setIsComparing(false);
     setComparison(null);
     setManualMappings([]);
     setManualSourceIndex('');
     setManualReferenceIndex('');
-    setIgnoredPaths([]);
     setIgnoreInput('');
     setIgnoreRulesEnabled(true);
   }, []);
@@ -269,30 +470,35 @@ export default function ComparePage() {
   };
 
   const handleCompare = async () => {
+    const request = ++compareRequestVersion.current;
     setIsComparing(true);
     try {
       const [sourceSide, referenceSide] = await Promise.all([
         loadSide(source, templates),
         loadSide(reference, templates),
       ]);
-      setComparison({ mode, source: sourceSide, reference: referenceSide });
-      if (!ignoredPaths.length) setIgnoreRulesEnabled(true);
-      toast({
-        title: 'Inputs loaded',
-        description: `${sourceSide.label} and ${referenceSide.label} are ready for review.`,
-      });
+      if (request === compareRequestVersion.current) {
+        setComparison({ mode, source: sourceSide, reference: referenceSide });
+        if (!ignoredPaths.length) setIgnoreRulesEnabled(true);
+        toast({
+          title: 'Inputs loaded',
+          description: `${sourceSide.label} and ${referenceSide.label} are ready for review.`,
+        });
+      }
     } catch (error) {
-      toast({
-        title: error instanceof JsonInputError && error.code === 'file-too-large'
-          ? 'File is too large'
-          : error instanceof JsonInputError && error.code === 'invalid-json'
-            ? 'Invalid JSON'
-            : 'Could not compare inputs',
-        description: error instanceof Error ? error.message : 'An unexpected error occurred.',
-        variant: 'destructive',
-      });
+      if (request === compareRequestVersion.current) {
+        toast({
+          title: error instanceof JsonInputError && error.code === 'file-too-large'
+            ? 'File is too large'
+            : error instanceof JsonInputError && error.code === 'invalid-json'
+              ? 'Invalid JSON'
+              : 'Could not compare inputs',
+          description: error instanceof Error ? error.message : 'An unexpected error occurred.',
+          variant: 'destructive',
+        });
+      }
     } finally {
-      setIsComparing(false);
+      if (request === compareRequestVersion.current) setIsComparing(false);
     }
   };
 
@@ -414,8 +620,16 @@ export default function ComparePage() {
   );
 
   const canCompare = !isComparing &&
-    (source.kind === 'file' ? Boolean(source.file) : Boolean(source.templateName)) &&
-    (reference.kind === 'file' ? Boolean(reference.file) : Boolean(reference.templateName));
+    (source.kind === 'file'
+      ? Boolean(source.file)
+      : source.kind === 'job'
+        ? Boolean(source.deviceUid && source.jobUid)
+        : Boolean(source.templateName)) &&
+    (reference.kind === 'file'
+      ? Boolean(reference.file)
+      : reference.kind === 'job'
+        ? Boolean(reference.deviceUid && reference.jobUid)
+        : Boolean(reference.templateName));
 
   return (
     <div className="w-full space-y-4">
@@ -456,6 +670,7 @@ export default function ComparePage() {
                   <SelectItem value="file-template">File vs Template</SelectItem>
                   <SelectItem value="file-file">File vs File</SelectItem>
                   <SelectItem value="template-template">Template vs Template</SelectItem>
+                  <SelectItem value="titan-job-template">TITAN Job vs Template</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -522,6 +737,7 @@ export default function ComparePage() {
               size="icon"
               className="mx-auto size-9 rotate-90 lg:rotate-0"
               onClick={swapSides}
+              disabled={mode === 'titan-job-template'}
               aria-label="Swap Source and Reference"
               title="Swap Source and Reference"
             >
@@ -584,9 +800,18 @@ export default function ComparePage() {
                       >
                         Clear All
                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[10px]"
+                        onClick={() => setIgnoredPaths((current) => resetDefaultIgnoredPaths(current))}
+                      >
+                        Reset Default
+                      </Button>
                     </div>
                   </div>
-                  {(['Identity', 'Input', 'Output'] as const).map((group) => (
+                  {(['Runtime', 'Identity', 'Input', 'Output', 'Optional'] as const).map((group) => (
                     <fieldset key={group} className="space-y-1">
                       <legend className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                         {group}
@@ -613,6 +838,9 @@ export default function ComparePage() {
                   ))}
                   <p className="border-t border-border pt-2 text-[10px] leading-4 text-muted-foreground">
                     Root array wildcards also match a root object where the outer Job array is absent.
+                    {mode === 'titan-job-template'
+                      ? ' Runtime Job UID is selected by default; Job configuration fields remain compared.'
+                      : ''}
                   </p>
                 </PopoverContent>
               </Popover>

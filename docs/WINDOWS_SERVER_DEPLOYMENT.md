@@ -1,8 +1,10 @@
-# Windows Server Deployment — Phase 6D.3b Preparation
+# Windows Server Deployment — v0.6.2 Internal Monitoring
 
 ## Scope
 
-This is a deployment preparation guide for the Primary Windows Control Host.
+This is a deployment guide for the Primary Windows Control Host. The accepted
+standalone mode is preferred because the Control Host does not need Git, VS
+Code, the full source repository, `npm install`, or `npm run build`.
 It does not authorize deployment, device connectivity, firewall changes, real
 polling, Vercel deployment, or a service installation. Development PC access to
 the device network is not required.
@@ -12,7 +14,7 @@ the device network is not required.
 - Windows 10 Pro for Workstations x64, build 19045, 20 logical CPUs,
   31.66 GB RAM and 486.90 GB free on `E:`.
 - Confirmed Development PC toolchain: Node.js `v26.14.0`, npm `11.21.3`,
-  Next.js `15.5.29`, Headend Studio `0.6.0`, PowerShell `5.1`.
+  Next.js `15.5.29`, Headend Studio `0.6.2`, PowerShell `5.1`.
 - Use the identical Node.js/npm runtime on the Control Host after verifying its
   installation starts on this Windows build. Next.js 15.5.29 declares support
   for Node `^18.18.0 || ^19.8.0 || >=20.0.0`; do not use Node.js 20 for a new
@@ -46,6 +48,38 @@ Populate `data/device-inventory.json` from the controlled local process. Never
 copy it, `.env.local`, raw Checklist data, Google credentials, TITAN
 credentials, internal addresses or observations into Git.
 
+## v0.6.2 dependency risk assessment
+
+`npm audit --omit=dev` reports 10 HIGH and 64 MODERATE findings, with no CRITICAL
+finding. The HIGH set is:
+
+- `@firebase/firestore`, `@firebase/firestore-compat`, `firebase`,
+  `@grpc/grpc-js`: the main tree is reachable only through currently unused
+  Firebase/Genkit development integrations. The generated standalone trace did
+  not include these packages.
+- `@genkit-ai/core`, `@genkit-ai/next`: transitive Genkit/OpenTelemetry and Zod
+  findings. No Genkit flow is imported by a production route; the packages are
+  not included by the standalone trace.
+- `@opentelemetry/propagator-jaeger`, `@opentelemetry/sdk-trace-node`: malformed
+  header/runtime tracing concerns. Genkit tracing is not started by the
+  standalone application.
+- `zod`: constrained-collection memory exhaustion. Monitoring transport and
+  configuration input is bounded by strict schemas and the 1 MiB external
+  configuration limit. Browser and uploaded JSON have existing independent
+  size/value bounds.
+- `postcss`: source-map/path traversal findings during CSS transformation.
+  Production uses prebuilt static CSS; attacker-controlled build input is not
+  part of the Control Host runtime.
+
+No finding is assessed as a v0.6.2 release blocker. Compatible remediation is a
+separately approved dependency cleanup after confirming Genkit/Firebase are
+unused, followed by a coordinated Next.js/PostCSS validation and a bounded Zod
+upgrade. Do not use `npm audit fix --force`; the suggested Firebase downgrade and
+Next.js major upgrade are breaking and outside this release.
+
+The package deliberately keeps the real polling scope and HTTP approval
+unchanged. The release does not grant permission to activate additional devices.
+
 ## Runtime configuration
 
 Copy [runtime.env.example](../config/runtime.env.example) to:
@@ -62,9 +96,12 @@ path values on the server. Keep:
 HEADEND_MONITORING_REAL_POLLING_ENABLED=0
 HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS=hn-transcoder-191
 HEADEND_TITAN_LIVE_TLS_VERIFY=1
+HEADEND_TITAN_LIVE_ALLOW_INSECURE_HTTP=0
 HEADEND_TITAN_LIVE_BASE_URL=<owner-confirmed value>
 HEADEND_TITAN_LIVE_USERNAME=<server-side value>
 HEADEND_TITAN_LIVE_PASSWORD=<server-side value>
+HEADEND_TITAN_LIVE_ROLE=Monitoring
+HEADEND_TITAN_LIVE_REAL_MONITORING_APPROVED=0
 ```
 
 The application currently permits only `hn-transcoder-191`; it validates the
@@ -73,7 +110,123 @@ For device credentials, prefer a server secret store or service-account
 environment injection. The example file is a name/value interface, not proof
 that values should be stored unencrypted.
 
+### Approved single-device real-monitoring mode
+
+The default remains disabled. To enable TITAN 191 after owner approval:
+
+```text
+HEADEND_MONITORING_REAL_POLLING_ENABLED=1
+HEADEND_MONITORING_CONCURRENCY=1
+HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS=hn-transcoder-191
+HEADEND_TITAN_LIVE_BASE_URL=http://<approved-device-origin>
+HEADEND_TITAN_LIVE_USERNAME=<Monitoring-account>
+HEADEND_TITAN_LIVE_PASSWORD=<server-secret>
+HEADEND_TITAN_LIVE_ROLE=Monitoring
+HEADEND_TITAN_LIVE_TLS_VERIFY=1
+HEADEND_TITAN_LIVE_ALLOW_INSECURE_HTTP=0
+HEADEND_TITAN_LIVE_REAL_MONITORING_APPROVED=1
+```
+
+`HEADEND_TITAN_LIVE_BASE_URL` is the device origin, not an API module path. A
+module path, embedded URL credential, query or fragment is rejected. HTTP is
+allowed only when the administrator explicitly sets
+`HEADEND_TITAN_LIVE_ALLOW_INSECURE_HTTP=1` after reviewing the internal-network
+credential exposure. Deployment and update scripts never add this value
+automatically. HTTPS remains preferred and keeps `TLS_VERIFY=1`.
+
+### v0.6.1 to v0.6.2 administrator migration
+
+Before updating:
+
+1. Confirm the existing `HEADEND_TITAN_LIVE_BASE_URL` scheme in the Control
+   `runtime.env`; do not print the full operational origin.
+2. If it is `http://`, explicitly decide and add
+   `HEADEND_TITAN_LIVE_ALLOW_INSECURE_HTTP=1`. Without this value startup with
+   real polling remains fail-closed.
+3. Leave concurrency, allowlist, role, TLS verification and owner approval
+   unchanged.
+4. Verify the checksum, update, then run the safe diagnostics script.
+5. If migration is deferred, set real polling to disabled or retain v0.6.1 by
+   rollback; never replace the approval requirement with a package edit.
+
+The startup preflight and runtime each validate the mode. Missing approval,
+missing credential, non-Monitoring role, any other allowlist, concurrency
+greater than 1, disabled TLS policy, invalid origin, inventory mismatch or
+provider initialization failure prevents startup. It never reports a running
+real provider with provider count 0.
+
+After approval, update or restart with the normal standalone commands. Do not
+change Drive, inventory or workspace files as part of this toggle.
+
 ## Prepare a release
+
+### Preferred: prebuilt standalone ZIP
+
+Build the reviewed package on the Development PC:
+
+```powershell
+.\scripts\deployment\package.ps1
+```
+
+The package name is `HeadendStudio-v0.6.2-win-x64.zip`. The script:
+
+- runs typecheck, regression and live-template tests;
+- runs the Next.js production standalone build;
+- copies `.next/static` and `public` beside standalone `server.js`;
+- includes required templates/IP mapping resources already under `public`;
+- includes a verified `win32-x64` Node.js `v26.14.0` portable runtime;
+- includes deployment/update/rollback scripts, runtime environment example,
+  Start/Stop command shortcuts and an `Open Headend Studio.url`;
+- excludes private inventory, populated runtime configuration, credentials,
+  workbook, workspace state and logs.
+
+The output and SHA256 checksum are printed as JSON. Keep the ZIP on approved
+storage and verify its checksum before transfer.
+
+On the Control Host, extract the ZIP for access to its deployment scripts, then:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+
+.\scripts\deployment\deploy.ps1 `
+  -Root E:\HeadendStudio `
+  -PackagePath   E:\Packages\HeadendStudio-v0.6.2-win-x64.zip `
+  -ReleaseId 20261208-standalone
+
+.\scripts\deployment\start.ps1 -Root E:\HeadendStudio
+```
+
+This installs an immutable release that contains the standalone runtime and
+server. No Git/npm/build tool is required on the Control Host.
+
+### Synchronize deployment scripts from an existing Control Host
+
+Older standalone roots have the update scripts outside releases. A full
+package update cannot rely on an old `update.ps1` to replace itself. For the
+initial Hotfix 2 transition, use the small deployment-scripts ZIP:
+
+```powershell
+Expand-Archive `
+  E:\Packages\HeadendStudio-v0.6.0-win-x64-deployment-scripts-hotfix2.zip `
+  E:\Packages\deployment-scripts-hotfix2
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File `
+  E:\Packages\deployment-scripts-hotfix2\scripts\deployment\sync-scripts.ps1 `
+  -Root E:\HeadendStudio `
+  -PackagePath E:\Packages\HeadendStudio-v0.6.0-win-x64-deployment-scripts-hotfix2.zip
+```
+
+This changes only `E:\HeadendStudio\scripts\deployment`. It does not change
+`config\runtime.env`, `data`, inventory, workspace state, Drive configuration or
+releases. The old script set is backed up under `config` and restored if
+synchronization fails.
+
+After this one-time synchronization, normal updates use the root
+`update.ps1`, which automatically synchronizes the packaged deployment scripts
+before start. Rollback switches both the release and the matching embedded
+script set.
+
+### Source archive mode
 
 From a clean, reviewed checkout or approved source archive:
 
@@ -121,6 +274,15 @@ This PID-based start mode is for installation and controlled acceptance, not a
   -ReleaseId 20261208-0200
 ```
 
+For a standalone release:
+
+```powershell
+.\scripts\deployment\update.ps1 `
+  -Root E:\HeadendStudio `
+  -PackagePath E:\Packages\HeadendStudio-v0.6.0-win-x64.zip `
+  -ReleaseId 20261208-standalone-update
+```
+
 Update stops the registered process, prepares/builds a new release and starts
 it. On startup failure it invokes rollback. Persistent `data`, `config` and
 `logs` are not copied from releases.
@@ -141,6 +303,7 @@ rollback.
 Use a separately approved Windows service wrapper that:
 
 - runs the same `node.exe <active release>\node_modules\next\dist\bin\next start -H 127.0.0.1 -p 3000` command;
+- for standalone mode, runs `<active release>\runtime\node.exe <active release>\server.js`;
 - starts under one dedicated local/domain service account;
 - sets the working directory to the active `app` junction;
 - injects only server-side environment variables;
@@ -205,6 +368,56 @@ Node.js 26.14.0 on port `127.0.0.1:3100`:
 | Persistent `data` across stop/update/rollback | PASS |
 | Loopback-only listener | PASS on `127.0.0.1:3100` |
 
+### Standalone package acceptance
+
+The generated ZIP was extracted and deployed under an isolated directory
+outside the source repository on PowerShell 5.1:
+
+| Scenario | Result |
+|---|---|
+| Packaged `server.js` starts from bundled Node.exe | PASS |
+| Original repository removed from process command path | PASS |
+| Home/configuration/static JS/CSS assets | PASS |
+| Configurator, Batch, Compare and Audit routes | PASS |
+| Topology, Editor, Inventory and Settings routes | PASS |
+| Synthetic inventory | 51 total; HN 28; HCM 23 |
+| Drive status/workspace server loading | PASS; protected by session |
+| Monitoring | Real polling false; provider count 0 |
+| Standalone update and rollback | PASS |
+| Persistent data through update/rollback | PASS |
+| Invalid standalone startup | Rejected and prior release restored |
+| Loopback/single-process/PID ownership | PASS |
+
+### Standalone Hotfix 1 — loopback origin
+
+On a standalone process bound to `127.0.0.1:3000`, Next may construct its
+internal `request.url` using a different local hostname. Comparing browser
+`Origin` to that internal URL caused valid workspace mutations to return
+`WORKSPACE_CROSS_ORIGIN`.
+
+Hotfix 1 compares `Origin` with the actual request `Host` header. Authentication,
+role authorization and foreign-origin rejection remain mandatory. The protection
+is also applied to Drive Test/Sync and internal login/logout.
+
+Actual package tests:
+
+| Request | Result |
+|---|---|
+| Authenticated same-origin Workspace override/source/lifecycle POST | PASS |
+| Drive Sync POST from `Origin: http://127.0.0.1:3000` | Passed origin guard; continued to connector configuration |
+| Foreign `Origin` Workspace POST | 403 `WORKSPACE_CROSS_ORIGIN` |
+| Add/Delete node and link delta | PASS with revision increment |
+| End/Restore Event | PASS |
+| Workspace source update | PASS |
+| Real polling | Disabled |
+
+Startup snapshot hydration now selects a date/Event present in the Drive
+snapshot. The UI no longer keeps the initial mock date while displaying a
+server Event count. Parser, retention, tombstone and HN filtering semantics are
+unchanged. If server total and visible HN total still differ, it is expected
+that the server count includes retained cross-site events while the topology
+UI applies HN-first filtering.
+
 The lifecycle test uncovered and fixed a real PS 5.1 junction-removal issue.
 Junction removal now uses `cmd /c rmdir` instead of `Remove-Item`.
 
@@ -231,6 +444,11 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\deployment\rollback.ps1 -Root E:\HeadendStudio
 ```
 
+For the preferred standalone installation, use `-PackagePath` instead of
+`-SourcePath` as shown above. The extracted `Start Headend Studio.cmd` and
+`Stop Headend Studio.cmd` call the same reviewed scripts with root
+`E:\HeadendStudio`.
+
 Use `-Root` only for an approved alternate location. Keep the populated
 `E:\HeadendStudio\config\runtime.env` and private `data` outside the source.
 
@@ -247,4 +465,6 @@ Use `-Root` only for an approved alternate location. Keep the populated
 - [ ] Golden template tests remain 9/9 and business regression passes.
 - [ ] Configurator/Batch/Compare source and Golden Master unchanged.
 - [ ] No credential, real inventory, workbook or observation in `releases`.
+- [ ] Standalone ZIP SHA256 verified before installation.
+- [ ] Packaged Node version equals `v26.14.0` and platform equals `win32-x64`.
 - [ ] Rollback returns to previous release without deleting persistent data.

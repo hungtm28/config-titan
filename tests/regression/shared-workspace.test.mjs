@@ -6,12 +6,35 @@ import { join } from 'node:path';
 import { WorkspaceStateRepository } from '../../src/modules/shared-workspace/server/repository.ts';
 import { SharedWorkspaceService } from '../../src/modules/shared-workspace/server/service.ts';
 import { retainWorkspaceState } from '../../src/modules/shared-workspace/application/retention.ts';
+import { sameOriginMutation } from '../../src/modules/shared-workspace/server/same-origin.ts';
 
 async function workspace() {
   const directory = await mkdtemp(join(tmpdir(), 'headend-workspace-'));
   const file = join(directory, 'workspace-state.json');
   return { directory, file, repository: new WorkspaceStateRepository(file), service: new SharedWorkspaceService(new WorkspaceStateRepository(file)) };
 }
+
+test('Business: workspace same-origin accepts standalone Host when internal request URL differs', () => {
+  const accepted = new Request('http://localhost:3000/api/topology/workspace', {
+    method: 'POST',
+    headers: {
+      origin: 'http://127.0.0.1:3000',
+      host: '127.0.0.1:3000',
+    },
+  });
+  assert.equal(sameOriginMutation(accepted), true);
+});
+
+test('Business: workspace same-origin rejects a foreign Origin without relying on request URL', () => {
+  const rejected = new Request('http://localhost:3000/api/topology/workspace', {
+    method: 'POST',
+    headers: {
+      origin: 'https://attacker.invalid',
+      host: '127.0.0.1:3000',
+    },
+  });
+  assert.equal(sameOriginMutation(rejected), false);
+});
 
 test('Business: workspace persistence survives restart and exposes revision', async () => {
   const setup = await workspace();

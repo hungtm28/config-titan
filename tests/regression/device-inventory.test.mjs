@@ -7,8 +7,10 @@ import { generateTopology } from '../../src/modules/live-event-topology/applicat
 import { monitoringDeviceIds } from '../../src/modules/live-event-topology/application/monitoring-inventory.ts';
 import { inventoryConfigurationState } from '../../src/modules/device-inventory/domain/configuration.ts';
 import { canAccess } from '../../src/modules/live-event-topology/domain/internal-role.ts';
+import { parseAndValidateInventory } from '../../src/modules/device-inventory/domain/configuration.ts';
 import { combineControlSubnetSuffix, hydrateInventoryAddresses } from '../../src/modules/device-inventory/domain/configuration.ts';
 import { logicalNeaGroup } from '../../src/modules/device-inventory/application/logical-groups.ts';
+import { managementUrl } from '../../src/modules/device-inventory/application/management-url.ts';
 
 const inventory = validateInventoryDocument(syntheticInventory()).devices;
 
@@ -30,10 +32,13 @@ function allocation(role, candidate, jobs = []) {
   };
 }
 
-test('Business: synthetic inventory contains approved 51-device HN First scope', () => {
-  assert.equal(inventory.length, 51);
+test('Business: synthetic inventory contains approved 56-device dual-site scope', () => {
+  assert.equal(inventory.length, 56);
   assert.equal(inventory.filter((device) => device.site === 'HN').length, 28);
-  assert.equal(inventory.filter((device) => device.site === 'HCM').length, 23);
+  assert.equal(inventory.filter((device) => device.site === 'HCM').length, 28);
+  assert.equal(inventory.filter((device) => device.productFamily === 'TITAN Edge').length, 12);
+  assert.equal(inventory.filter((device) => device.productFamily === 'TITAN Live').length, 40);
+  assert.equal(inventory.filter((device) => device.productFamily === 'NEA-Live').length, 4);
   assert.equal(inventory.every((device) => device.softwareVersion === null), true);
 });
 
@@ -69,6 +74,92 @@ test('Business: suffix inventory uses separately configured control subnet', () 
   assert.equal('managementSuffix' in value.devices[0], false);
   assert.throws(() => combineControlSubnetSuffix(undefined, 65), /CONTROL_SUBNET/);
   assert.throws(() => combineControlSubnetSuffix('198.51.100.0/16', 65), /CONTROL_SUBNET/);
+});
+
+test('Business: blank management address hydrates from suffix before inventory validation', () => {
+  const value = hydrateInventoryAddresses({
+    schemaVersion: 1,
+    source: 'local',
+    devices: [{ ...syntheticInventory().devices[0], managementAddress: '  ', managementSuffix: 191 }],
+  }, '198.51.100.0/24');
+  assert.equal(value.devices[0].managementAddress, '198.51.100.191');
+  assert.equal('managementSuffix' in value.devices[0], false);
+});
+
+test('Business: full inventory pipeline hydrates every missing address form from suffix', () => {
+  for (const address of [null, '', '   ', undefined]) {
+    const device = { ...syntheticInventory().devices[0], managementSuffix: 191 };
+    if (address === undefined) delete device.managementAddress;
+    else device.managementAddress = address;
+    const loaded = parseAndValidateInventory(JSON.stringify({
+      schemaVersion: 1,
+      source: 'local',
+      devices: [device],
+    }), '198.51.100.0/24');
+    assert.equal(loaded.devices[0].managementAddress, '198.51.100.191');
+  }
+});
+
+test('Business: inventory parser accepts UTF-8 BOM without changing document identity', () => {
+  const raw = JSON.stringify({
+    schemaVersion: 1,
+    source: 'local',
+    devices: [syntheticInventory().devices[0]],
+  });
+  assert.deepEqual(parseAndValidateInventory(`\uFEFF${raw}`), parseAndValidateInventory(raw));
+});
+
+test('Business: actual suffix-only TITAN 191 shape hydrates and remains monitoring eligible', async () => {
+  const value = hydrateInventoryAddresses({
+    schemaVersion: 1,
+    source: 'local',
+    devices: [{
+      ...syntheticInventory().devices.find((device) => device.id === 'hn-transcoder-191'),
+      managementAddress: '',
+      managementSuffix: 191,
+      managementPort: null,
+      monitoringProvider: 'pilot-hn',
+      monitoringEnabled: true,
+      monitoringScope: 'continuous',
+    }],
+  }, '198.51.100.0/24');
+  const validated = validateInventoryDocument(value);
+  const device = validated.devices[0];
+  assert.equal(device.managementAddress, '198.51.100.191');
+  assert.equal(device.monitoringProvider, 'pilot-hn');
+  assert.equal(device.monitoringEnabled, true);
+  assert.equal(device.monitoringScope, 'continuous');
+  assert.equal(device.productFamily, 'TITAN Live');
+});
+
+test('Business: management URL uses family defaults and rejects unsafe overrides', () => {
+  const edge = inventory.find((device) => device.block === 'gateway');
+  const live = inventory.find((device) => device.productFamily === 'TITAN Live');
+  const nea = inventory.find((device) => device.block === 'nea-live');
+  assert.match(managementUrl(edge), /^http:\/\//);
+  assert.match(managementUrl(live), /^http:\/\//);
+  assert.match(managementUrl(nea), /^https:\/\/.*:8443\/admin\/ott_live\.php$/);
+  assert.equal(managementUrl({ ...live, managementUrl: `https://${live.managementAddress}:9443/custom` }), `https://${live.managementAddress}:9443/custom`);
+  assert.equal(managementUrl({ ...live, managementUrl: 'javascript:alert(1)' }), undefined);
+  assert.equal(managementUrl({ ...live, managementUrl: 'http://192.0.2.99/' }), undefined);
+  assert.equal(managementUrl({ ...live, managementAddress: null }), undefined);
+});
+
+test('Business: all six explicit Encoder suffixes resolve without enabling HCM monitoring', () => {
+  for (const [site, suffix, expected] of [
+    ['HN', 216, 'hn-encoder-216'],
+    ['HN', 217, 'hn-encoder-217'],
+    ['HN', 218, 'hn-encoder-218'],
+    ['HCM', 213, 'hcm-encoder-213'],
+    ['HCM', 214, 'hcm-encoder-214'],
+    ['HCM', 215, 'hcm-encoder-215'],
+  ]) {
+    const candidate = { name: `Enc ${suffix}`, branch: 'unknown', confidence: 'inferred', site };
+    const resolution = resolveDeviceCandidate(event(site), allocation('encoder', candidate), candidate, inventory);
+    assert.equal(resolution.status, 'resolved');
+    assert.equal(resolution.device.id, expected);
+  }
+  assert.equal(inventory.filter((device) => device.site === 'HCM' && device.block === 'encoder').every((device) => device.monitoringScope === 'continuous'), true);
 });
 
 test('Business: exact management IP resolves independent of suffix ambiguity', () => {
@@ -144,13 +235,13 @@ test('Business: HCM backup Transcoder and NEA pair resolve cross-site', () => {
   assert.equal(slave.device.id, 'hcm-nea-live-224');
 });
 
-test('Business: HCM Decoder and Encoder remain outside active inventory', () => {
-  const decoderCandidate = { name: 'Decoder 202', site: 'HCM', branch: 'main', confidence: 'inferred' };
-  const encoderCandidate = { name: 'Encoder 216', site: 'HCM', branch: 'main', confidence: 'inferred' };
+test('Business: HCM Decoder and Encoder resolve from complete inventory', () => {
+  const decoderCandidate = { name: 'Decoder 200', site: 'HCM', branch: 'main', confidence: 'inferred' };
+  const encoderCandidate = { name: 'Encoder 213', site: 'HCM', branch: 'main', confidence: 'inferred' };
   const decoder = resolveDeviceCandidate(event(), allocation('decoder', decoderCandidate), decoderCandidate, inventory);
   const encoder = resolveDeviceCandidate(event(), allocation('encoder', encoderCandidate), encoderCandidate, inventory);
-  assert.equal(decoder.status, 'out-of-scope');
-  assert.equal(encoder.status, 'out-of-scope');
+  assert.equal(decoder.status, 'resolved');
+  assert.equal(encoder.status, 'resolved');
 });
 
 test('Business: unresolved and KUMO physical-only preserve original allocations', () => {

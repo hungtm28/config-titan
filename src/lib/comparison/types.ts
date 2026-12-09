@@ -8,7 +8,7 @@ export type DifferenceType =
   | 'Removed'
   | 'Type Changed';
 
-export type ComparisonMode = 'file-template' | 'file-file' | 'template-template';
+export type ComparisonMode = 'file-template' | 'file-file' | 'template-template' | 'titan-job-template';
 export type ComparisonStrategy = 'titan-job-aware' | 'full-json' | 'legacy-first-job';
 export type JobMatchMethod =
   | 'Job Name'

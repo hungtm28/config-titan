@@ -4,9 +4,11 @@ import { authorizeDriveRequest, safeDriveError, unauthorizedDriveResponse } from
 import { driveSyncManager } from '@/modules/live-event-topology/server/drive-sync-manager';
 import { readSession } from '@/modules/live-event-topology/server/internal-session';
 import { canAccess } from '@/modules/live-event-topology/domain/internal-role';
+import { sameOriginMutation, workspaceCrossOrigin } from '@/modules/shared-workspace/server/security';
 
 export async function POST(request: Request) {
   if (!authorizeDriveRequest(request, 'operator')) return unauthorizedDriveResponse();
+  if (!sameOriginMutation(request)) return workspaceCrossOrigin();
   try {
     const body = await request.json() as { fileUrl?: string; fileId?: string; month?: number; year?: number; activeEventIds?: string[] };
     const fileId = parseDriveFileId(body.fileId?.trim() || body.fileUrl?.trim() || '');
