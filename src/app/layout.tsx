@@ -4,6 +4,7 @@ import './globals.css';
 import { Toaster } from '@/components/ui/toaster';
 import { AppShell } from '@/components/app-shell';
 import { ThemeProvider, type ThemePreference } from '@/components/theme-provider';
+import { MonitoringClientProvider } from '@/modules/monitoring-core/ui/monitoring-provider';
 
 export const metadata: Metadata = {
   title: {
@@ -33,7 +34,9 @@ export default async function RootLayout({
     >
       <body className="min-h-screen bg-background font-body antialiased" suppressHydrationWarning>
         <ThemeProvider initialTheme={initialTheme}>
-          <AppShell sidebarDefaultOpen={sidebarDefaultOpen}>{children}</AppShell>
+          <MonitoringClientProvider>
+            <AppShell sidebarDefaultOpen={sidebarDefaultOpen}>{children}</AppShell>
+          </MonitoringClientProvider>
           <Toaster />
         </ThemeProvider>
       </body>

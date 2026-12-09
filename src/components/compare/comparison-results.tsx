@@ -37,6 +37,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useToast } from '@/hooks/use-toast';
 import { createCsvDifferenceReport, createJsonDifferenceReport } from '@/lib/comparison/export';
+import { extractConfigurationPatch } from '@/lib/comparison/patch';
 import { formatJsonValue, getPathDepth } from '@/lib/comparison/json-utils';
 import {
   DropdownMenu,
@@ -441,6 +442,28 @@ export function ComparisonResults({
     }
   };
 
+  const exportPatch = () => {
+    try {
+      const patch = extractConfigurationPatch(result.rows);
+      downloadReport(
+        `${JSON.stringify({
+          sourceLabel,
+          referenceLabel,
+          generatedFromActiveFilters: true,
+          operations: patch,
+        }, null, 2)}\n`,
+        'configuration-patch.json',
+        'application/json;charset=utf-8',
+      );
+    } catch (error) {
+      toast({
+        title: 'Patch export failed',
+        description: error instanceof Error ? error.message : 'Unable to extract a configuration patch.',
+        variant: 'destructive',
+      });
+    }
+  };
+
   const summaryItems: Array<{ label: string; value: number; type?: DifferenceType }> = [
     { label: 'Total compared', value: result.summary.totalCompared },
     ...DIFFERENCE_TYPES.map((type) => ({
@@ -691,6 +714,9 @@ export function ComparisonResults({
           <Button type="button" variant="outline" size="sm" onClick={exportJson} disabled={!hasExportContent}>
             <FileJson2 className="size-4" />
             Export JSON
+          </Button>
+          <Button type="button" variant="outline" size="sm" onClick={exportPatch} disabled={!differenceCount}>
+            Extract Patch
           </Button>
         </div>
       </div>

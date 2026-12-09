@@ -28,7 +28,7 @@ async function getTemplateContent(templateName: string): Promise<any> {
 
 function isCaptureIp(url: string): boolean {
   if (!url || !url.endsWith(':30120')) return false;
-  const captureIpPrefixes = ['udp://225.1.9.', 'udp://225.11.99.', 'udp://225.1.19.', 'udp://225.11.19.', 'udp://225.11.91.'];
+  const captureIpPrefixes = ['udp://225.1.9.', 'udp://225.11.9.', 'udp://225.11.99.', 'udp://225.1.19.', 'udp://225.11.19.', 'udp://225.11.91.'];
   return captureIpPrefixes.some(prefix => url.startsWith(prefix));
 }
 
@@ -94,14 +94,26 @@ function processIpData(url: string, values: ConfiguratorValues, templateName?: s
     const rules: any = ipMappingRules;
     const templateCodec = resolveCodecFromName(templateName);
     const templateVariant = resolveTemplateVariant(templateName);
-    const ruleOrder = specificRule ? [specificRule] : ["IPTV_4K", "IPTV", "OTT", "DRM", "CaptureLogo", "CaptureNoLogo", "Mono"];
+    const ruleOrder = specificRule
+      ? [specificRule]
+      : [
+          "IPTV_4K",
+          "IPTV",
+          "OTT",
+          "DRM",
+          "CaptureLogo",
+          "CaptureNoLogo",
+          "Mono",
+        ];
 
     for (const key of ruleOrder) {
         if (!rules[key]) continue;
 
         for (const ruleConfig of rules[key].rules) {
             // 1. Check IP pattern match
-            const isMatch = (ruleConfig.input_patterns?.some((p: string) => currentIp.startsWith(p))) || 
+            const isMatch = (specificRule && ['CaptureLogo', 'CaptureNoLogo'].includes(specificRule) && isCaptureIp(url))
+                          || (key === 'IPTV' && isDrmIpTvSource(url))
+                          || (ruleConfig.input_patterns?.some((p: string) => currentIp.startsWith(p))) ||
                             (ruleConfig.input_pattern && currentIp.startsWith(ruleConfig.input_pattern)) ||
                             (ruleConfig.input_pattern_prefix && currentIp.startsWith(ruleConfig.input_pattern_prefix));
 
@@ -219,7 +231,7 @@ export async function generateJson(values: ConfiguratorValues): Promise<string> 
 
         const urlToRuleMap = new Map<string, 'CaptureLogo' | 'CaptureNoLogo'>();
 
-        if (values.ipType === 'DRM') {
+        {
           const variantLogoStatus = new Map<number, boolean>();
           const videoTrack = item?.Device?.Template?.Tracks?.VideoTracks?.[0];
           if (videoTrack?.Variants && Array.isArray(videoTrack.Variants)) {
@@ -262,16 +274,12 @@ export async function generateJson(values: ConfiguratorValues): Promise<string> 
           if (!obj || typeof obj !== 'object') return;
 
           if (obj.Url && typeof obj.Url === 'string') {
-            let ruleForProcessing: 'DRM' | 'CaptureLogo' | 'CaptureNoLogo' | undefined = undefined;
+            let ruleForProcessing: 'IPTV' | 'DRM' | 'CaptureLogo' | 'CaptureNoLogo' | undefined = undefined;
 
-            if (values.ipType === 'DRM' && isDrmIpTvSource(obj.Url)) {
-              ruleForProcessing = 'DRM';
+            if (isDrmIpTvSource(obj.Url)) {
+              ruleForProcessing = values.ipType === 'DRM' ? 'DRM' : 'IPTV';
             } else if (isCaptureIp(obj.Url)) {
-              if (values.ipType === 'DRM') {
-                ruleForProcessing = urlToRuleMap.get(obj.Url);
-              } else {
-                ruleForProcessing = 'CaptureNoLogo';
-              }
+              ruleForProcessing = urlToRuleMap.get(obj.Url) ?? 'CaptureNoLogo';
             }
 
             let { newUrl, newVlan } = processIpData(obj.Url, values, itemName, ruleForProcessing, false, mergedTemplate, inputListIps);

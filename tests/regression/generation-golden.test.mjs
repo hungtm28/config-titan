@@ -568,6 +568,60 @@ test('Business: mapping rule catalog retains its existing rule groups', async ()
   }
 });
 
+test('Business: standard 4K IPTV Non-DRM never falls through to DRM while HD and EPL remain stable', async () => {
+  const iptvSource = 'udp://225.11.11.19:30120';
+  for (const template of ['4K_1audio.json', '4K_2audio.json', '4K_3Audio.json']) {
+    for (const site of ['HN', 'HCM']) {
+      const output = await generateWithFixture(
+        template,
+        makeSyntheticTemplate('Synthetic_H264', [iptvSource]),
+        generationValues(template, { site, ipType: 'NonDRM' }),
+      );
+      const generated = JSON.parse(output)[0].Outputs[0][0].Outputs[0];
+      assert.equal(
+        generated.Url,
+        site === 'HN' ? 'udp://203.0.113.17:30120' : 'udp://192.0.2.17:30120',
+      );
+      assert.notEqual(generated.Interface, 'test-drm');
+    }
+  }
+  for (const template of ['HD_1audio.json', 'EPL_4KA_1audio.json']) {
+    const output = await generateWithFixture(
+      template,
+      makeSyntheticTemplate('Synthetic_H264', ['udp://198.51.100.19:30120']),
+      generationValues(template, { site: 'HN', ipType: 'NonDRM' }),
+    );
+    assert.equal(JSON.parse(output)[0].Outputs[0][0].Outputs[0].Url, 'udp://203.0.113.17:30120');
+  }
+});
+
+test('Business: standard 4K capture no-logo outputs use selected CaptureNoLogo mapping', async () => {
+  const captureRule = syntheticRules.CaptureNoLogo.rules[0];
+  const originalPort = captureRule.port;
+  captureRule.port = 30120;
+  for (const template of ['4K_1audio.json', '4K_2audio.json', '4K_3Audio.json']) {
+    for (const ipType of ['DRM', 'NonDRM']) {
+      for (const site of ['HN', 'HCM']) {
+        const liveFixture = makeSyntheticTemplate('Synthetic_H264', [
+          'udp://225.11.9.47:30120',
+        ]);
+        liveFixture[0].Device.Template.Tracks.VideoTracks[0].Variants[0].LogoInsertions[0].Enable = false;
+        const output = await generateWithFixture(
+          template,
+          liveFixture,
+          generationValues(template, { ipType, site }),
+        );
+        const generated = JSON.parse(output)[0].Outputs[0][0].Outputs[0];
+        assert.equal(
+          generated.Url,
+          site === 'HN' ? 'udp://198.51.100.147:4444' : 'udp://203.0.113.147:4444',
+        );
+      }
+    }
+  }
+  captureRule.port = originalPort;
+});
+
 test('Business: Compare JSON reports unchanged and nested updated values', async () => {
   const templateName = 'HD_1audio.json';
   const fixture = makeSyntheticTemplate('Synthetic_H264', [`udp://${testIp}.10:30120`]);
