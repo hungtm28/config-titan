@@ -11,16 +11,85 @@ Tài liệu phân biệt tính năng có thể truy cập từ giao diện với
 | Batch Configuration Engine — Phase 5A | `src/lib/batch/`, `src/lib/batch-actions.ts` | Engine/validation/export cho nhiều row Configurator; gọi lại `generateJson()`; được giao diện Phase 5B sử dụng. Xem [BATCH_CONFIGURATION_REPORT.md](BATCH_CONFIGURATION_REPORT.md). |
 | Batch Configuration — Phase 5B | `/batch`, `src/components/batch-configuration.tsx`, `src/lib/batch/`, `src/lib/configurator-options.ts` | Chọn Template, IP Type, IP Output (multi-select, mặc định toàn bộ) và Target Sites (HN + HCM / HN Only / HCM Only); tự sinh mọi tổ hợp, hiển thị Generation Summary và Preview File List, tải ZIP `HN/`, `HCM/` kèm `batch-summary.csv/json`, retry tổ hợp lỗi. Có tùy chọn Logo trong Advanced Options. |
 | Advanced JSON Compare | `src/app/compare/`, `src/components/compare/`, `src/lib/comparison/` | File vs Template, File vs File và Template vs Template; structured diff, exact-path ignore, lọc/tìm kiếm, bảng/JSON Path view, CSV/JSON report export. File được xử lý trong browser. |
+| TITAN Job vs Template Compare — internal read-only | `src/app/compare/page.tsx`, `src/modules/titan-configuration/` | Mode nội bộ chọn TITAN Live từ inventory, nạp Job summaries theo yêu cầu và chỉ lấy full Job configuration khi Compare. Synthetic mode phục vụ Development; real read-only yêu cầu Control authorization, approved Monitoring registration và explicit supported software versions. |
 | Template Library — Hidden/Inactive | `/template-library`, `src/components/template-library-table.tsx` | Route và giao diện read-only được giữ nguyên nhưng không có entry Sidebar/Dashboard; Shared Template Catalog và dynamic discovery vẫn hoạt động. |
 | Standard Profile Library — Hidden/Inactive | `/standard-profile-library`, `src/components/standard-profile-library.tsx`, `src/lib/standard-profiles/` | Route, extraction, repository và IndexedDB snapshot cá nhân được giữ nguyên nhưng module không được liệt kê trong giao diện điều hướng. |
 | Audit Profile | `/audit`, `src/components/audit-profile-workspace.tsx`, `src/lib/standard-profiles/audit-display.ts` | Upload JSON, trích xuất/tổng hợp mọi profile, search, Job/codec filter, sort, resize, horizontal scroll và CSV; không đối chiếu reference trên UI. Smart Audit engines được giữ độc lập. |
 | Editor cũ `/ateme` — Hidden/Inactive | `/ateme`, `src/app/ateme/` | Legacy editor, route và logic được giữ nguyên nhưng không có entry điều hướng. |
 | Checklist | `src/lib/navigation.ts` | Mở spreadsheet hiện hữu trong tab mới; nội dung tạo checklist không nằm trong ứng dụng; hiện vẫn hiển thị. |
+| Live Event Topology — HN First | `/topology`, `src/modules/live-event-topology/` | Monitoring Wall/Event List/Editor/rotation mặc định chỉ hiển thị Event Site HN. Device Site HCM vẫn được giữ trong topology khi Checklist phân bổ thiết bị backup cho Event HN. KUMO chỉ là topology node vật lý, không có trạng thái Connected/Normal thật. |
+| Device Inventory — Phase 6D.1 | `/device-inventory`, `src/modules/device-inventory/` | Read-only physical device inventory trên internal server, schema/duplicate validation, HN First resolver và detail/search/filter. Local real inventory nằm ngoài repository/public; không có connector thực tế hoặc monitoring giả. |
 | App Shell / Navigation | `src/components/app-shell.tsx`, `src/components/app-sidebar.tsx`, `src/components/app-header.tsx`, `src/lib/navigation.ts` | Sidebar theo nhóm, active route, collapse/tooltip, header theo ngữ cảnh, responsive navigation; visibility được lọc tập trung; Coming Soon chỉ dành cho planned modules. |
 | Theme | `src/components/theme-provider.tsx`, `src/app/globals.css`, `/settings` | Hỗ trợ Dark/Light/System, Dark mặc định, lưu lựa chọn bằng cookie và đồng bộ System với OS. |
-| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.5.0 lấy từ package metadata; release name là Configuration Intelligence; Template Standard V13 là metadata riêng. |
+| Version / About | `src/lib/project-metadata.ts`, `/about`, Status Bar | App Version v0.7.0 lấy từ package metadata; release name là TITAN Configuration Integration; Template Standard V13 là metadata riêng. |
 | Toast | `src/hooks/use-toast.ts`, UI toast | Thông báo thành công/lỗi; chỉ giữ tối đa một toast trong state. |
 | Genkit dev entrypoint | `src/ai/` | Cấu hình plugin Google GenAI, nhưng không thấy flow/user-facing feature đang gọi. |
+
+## Google Drive Auto Sync — Phase 6C.3b
+
+- Scheduler chạy trong Node server process và được đăng ký qua `src/instrumentation.ts`; không cần browser mở. Mặc định kiểm tra metadata mỗi 5 phút.
+- Khi metadata không đổi, provider trả snapshot last-known-good mà không download/parse workbook. Khi đổi, workbook được giới hạn kích thước, parse server-side và reconcile theo Event identity.
+- Single-flight ngăn request manual và scheduled chồng lẫn nhau; timeout và backoff dần tránh lặp lỗi liên tục.
+- Snapshot chỉ nằm trong RAM. UI hiển thị Last Attempt, Last Success, Next Sync, Error, Stale/No Data và số Event. Restart làm mất RAM snapshot và kích hoạt resync.
+- Rolling cache dùng operational day `Asia/Ho_Chi_Minh`, cutoff 05:00; giữ ngày hiện tại, hai operational days trước và future. Event active được giữ qua retention.
+- Viewer xem status; Operator sync manual; Admin đổi source configuration. Local XLSX vẫn là fallback thủ công và không được scheduler server đọc từ trình duyệt.
+
+## Device Inventory & Resolver — Phase 6D.1
+
+- Inventory 51 physical signal devices được mô hình hóa theo HN 28 và HCM shared 23. PILOT là provider, KUMO chỉ physical topology; không tính vào 51.
+- Exact address, contextual suffix và explicit alias là các phương thức duy nhất được resolver dùng. Không fuzzy-match, không suy subnet/control IP từ multicast hoặc suffix.
+- Resolver trả Resolved, Unresolved, Ambiguous, OutOfScope, PhysicalOnly. Nếu không resolve, topology giữ label/evidence allocation gốc.
+- UI phân biệt Inventory Not Configured và synthetic mode. Software version/model/hostname/capability chưa xác minh là Unknown, discovery không tự thành Normal/Connected.
+- HCM Gateway/NEA pair continuous, HCM Transcoder event-driven; chỉ là policy metadata, chưa triển khai polling.
+- Cấu hình local và JSON shape: [DEVICE_INVENTORY_SETUP.md](DEVICE_INVENTORY_SETUP.md).
+
+## Resolver Enhancement — Phase 6D.1b
+
+- Cross-site Transcoder Backup resolution dùng unique HCM address/suffix và Backup source evidence; explicit contradictory Device Site không bị override.
+- KUMO, Nimble và generic NEA được phân loại riêng thành PhysicalOnly, LogicalSignal và LogicalGroup; không trở thành connected/normal.
+- NEA LogicalGroup giữ candidate devices và verified physical associations tách biệt, hỗ trợ Pending Discovery/Missing Channel Identity; không sinh physical NEA link khi chưa xác minh.
+- Inventory Summary có Physical Resolution Rate, Classification Coverage và filter Unresolved theo role/reason.
+
+## Monitoring Core — Phase 6D.2a
+
+- Core models tách reachability/health/workload/freshness/capability/monitoring status; CPU/RAM/temperature/workload giữ provenance và nullable unknown.
+- Policy engine sinh 31 continuous và 20 event-driven physical devices; shared Event allocation được dedupe theo physical device/provider/capability.
+- Scheduler server framework hỗ trợ bounded concurrency, timeout/cancel, limited retry, backoff/jitter, single-flight và provider throttling. Chỉ fake/deterministic adapter được dùng trong phase.
+- State cache giữ latest observation và failure metadata trong RAM; stale/no-data không ghi metric cũ bằng zero.
+- Internal read-only API `/api/topology/monitoring`; real polling disabled, cache read không gọi thiết bị.
+- Cấu hình: [MONITORING_CORE_SETUP.md](MONITORING_CORE_SETUP.md).
+
+## Shared Workspace State — Phase 6D.2b
+
+- Event End/Restore, Hide/Delete tombstone, manual override và canonical Drive source được lưu trên internal server JSON state, không còn phụ thuộc LocalStorage làm nguồn chuẩn.
+- Workspace API dùng revision, same-origin mutation và role Viewer/Operator/Admin. Browser hiển thị sync/conflict/unavailable và refresh sau mutation/focus.
+- Atomic/corrupt-safe JSON state nằm ngoài repo/public; không lưu workbook, credentials, inventory hoặc monitoring observation.
+- LocalStorage migration cần xác nhận và chỉ Operator/Admin; import idempotent, không upload toàn bộ browser tự động.
+- Drive sync/tombstone retention và Monitoring Core event-driven eligibility dùng cùng lifecycle canonical. Cấu hình: [SHARED_WORKSPACE_SETUP.md](SHARED_WORKSPACE_SETUP.md).
+- Final polling policy dùng CPU/RAM 8s, base status/jobs 3s và conditional
+  Input/Output/Alarms 3s chỉ khi Jobs xác nhận workload active. Idle/unknown
+  được thể hiện là skipped/unavailable, không sinh zero alarms hoặc signal loss.
+- Scheduler dùng per-device single-flight, stagger, bounded concurrency và
+  diagnostics request/skip/latency/duration/schedule delay.
+
+## Monitoring UI Integration — Phase 6D.2c
+
+- Monitoring client dùng một refresh 5 giây, single-flight, timeout và last-valid-on-error; không trigger API thiết bị thật.
+- Device Inventory hiển thị Reachability, Health, Workload, Freshness và optional CPU/RAM/Temperature/Running Jobs cùng resolver details.
+- Monitoring Wall dùng stable device ID cho compact node status; Inspector hiển thị provider-independent unknown metrics, alarm/workload/last observation/freshness khi available.
+
+## TITAN Live Single Device Provider — Phase 6D.3b
+
+- Có read-only TITAN Live provider server-only dành riêng cho
+  `hn-transcoder-191`; strict allowlist, inventory address match, Basic Auth,
+  timeout, schema validation và TLS verification bắt buộc.
+- Provider dùng scheduler/cache chung, hỗ trợ version, system status, CPU/RAM,
+  service state/monitoring và alarms. Job configured được tách khỏi job đang chạy;
+  missing/unknown không chuyển thành zero/healthy.
+- Real polling mặc định disabled. Khi config chưa đủ, provider không được tạo và
+  UI tiếp tục No Data/Unknown; không có request từ browser tới thiết bị.
+- KUMO, Nimble, NEA LogicalGroup và unresolved allocation không nhận monitoring state qua physical ID.
+- Settings hiển thị engine/policy/cache status nhưng không có control enable real polling.
 
 ## Module visibility
 
@@ -131,7 +200,16 @@ Trang tải catalog và template từ `public/templates`, tạo input text cho s
 - Sidebar điều hướng Dashboard, các route hoạt động, Checklist bên ngoài, Settings/About; `/ateme` được đánh dấu Legacy.
 - Planned modules chỉ là item không điều hướng, có nhãn Coming Soon; không hiển thị dữ liệu mô phỏng.
 - Settings hiện chỉ có theme preference thực sự hoạt động; About và Status Bar hiển thị riêng App Version và Template Standard.
-- App metadata là Headend Studio v0.5.0 — Configuration Intelligence; JSON Template Standard vẫn là V13.
+- App metadata là Headend Studio v0.7.0 — TITAN Configuration Integration; JSON Template Standard vẫn là V13.
 - Shared UI gồm form controls, dialogs, tables, tabs, menus, sidebar, charts và các primitives Radix/shadcn. Không phải toàn bộ primitive đều được dùng bởi feature.
 - `placeholder-images.json` hiện rỗng; helper placeholder image không tham gia luồng chính.
 - Genkit được cấu hình với model Google GenAI, nhưng không thấy flow nào được import từ `src/ai/dev.ts` hoặc gọi từ các route hiện tại.
+## Dual-site Inventory & Encoder Allocation — Phase 6D.1c
+
+- Physical inventory: 56 devices, HN 28/HCM 28; HN remains the default Event
+  view and HCM/All are explicit filters.
+- Encoder Checklist allocations preserve physical suffix, channels and
+  abbreviated VLAN references; one physical Encoder node aggregates channels.
+- Resolved management IP values are clickable with family-specific safe URLs.
+- Inventory shows CPU/RAM/Jobs/Alarms and monitoring availability while
+  unobserved provider state remains Unknown/No Data.

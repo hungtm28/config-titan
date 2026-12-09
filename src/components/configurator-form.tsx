@@ -11,7 +11,10 @@ import {
   Move,
   Download,
   Loader2,
+  Send,
+  ShieldCheck,
   ShieldQuestion,
+  TriangleAlert,
 } from 'lucide-react';
 
 import { ConfiguratorSchema, type ConfiguratorValues } from '@/lib/definitions';
@@ -38,12 +41,30 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import type { TitanConfigurationDeviceDto } from '@/modules/titan-configuration/domain/deployment';
 import { useToast } from '@/hooks/use-toast';
 import { Progress } from './ui/progress';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from './ui/alert-dialog';
+import {
+  createGeneratedImportCandidate,
+  isImportCandidateCurrent,
+  type GeneratedImportCandidate,
+} from '@/modules/titan-configuration/application/import-workflow';
 
 const requiredFields: (keyof Pick<ConfiguratorValues, 'template' | 'site' | 'ipType' | 'ipOutput'>)[] = [
   'template',
@@ -65,6 +86,14 @@ export function ConfiguratorForm() {
   const [progress, setProgress] = React.useState(0);
   const [templates, setTemplates] = React.useState<{value: string, label: string}[]>([]);
   const [isLoadingTemplates, setIsLoadingTemplates] = React.useState(true);
+  const [devices, setDevices] = React.useState<TitanConfigurationDeviceDto[]>([]);
+  const [isLoadingDevices, setIsLoadingDevices] = React.useState(true);
+  const [targetDeviceId, setTargetDeviceId] = React.useState('');
+  const [generatedCandidate, setGeneratedCandidate] = React.useState<GeneratedImportCandidate | null>(null);
+  const [isImporting, setIsImporting] = React.useState(false);
+  const [validationMessage, setValidationMessage] = React.useState('');
+  const [approvalId, setApprovalId] = React.useState('');
+  const [reviewOpen, setReviewOpen] = React.useState(false);
   const [currentIpList, setCurrentIpList] = React.useState<{value: string, label: string}[]>([]);
   const { toast } = useToast();
 
@@ -88,6 +117,9 @@ export function ConfiguratorForm() {
     (field) => !validationIssues.some((issue) => issue.path[0] === field),
   ).length;
   const completionPercent = Math.round((completedRequiredFields / requiredFields.length) * 100);
+  const formSignature = JSON.stringify(watchedValues);
+  const candidateIsCurrent = isImportCandidateCurrent(generatedCandidate, formSignature, targetDeviceId);
+  const selectedTarget = devices.find((device) => device.id === targetDeviceId);
 
   React.useEffect(() => {
     if (ipType === 'DRM') {
@@ -125,6 +157,45 @@ export function ConfiguratorForm() {
   }, [toast]);
 
   React.useEffect(() => {
+    let active = true;
+    async function fetchDevices() {
+      try {
+        const response = await fetch('/api/titan-configuration/devices', { cache: 'no-store' });
+        const data = await response.json() as {
+          devices?: TitanConfigurationDeviceDto[];
+          message?: string;
+          code?: string;
+        };
+        if (!response.ok) throw new Error(data.message ?? data.code ?? 'TITAN configuration is unavailable.');
+        if (active) setDevices(data.devices ?? []);
+      } catch (error) {
+        if (active) {
+          setValidationMessage(error instanceof Error ? error.message : 'TITAN targets are unavailable.');
+        }
+      } finally {
+        if (active) setIsLoadingDevices(false);
+      }
+    }
+    void fetchDevices();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    setApprovalId('');
+    setReviewOpen(false);
+    setGeneratedCandidate(null);
+    setValidationMessage((current) => current.startsWith('Validated') ? '' : current);
+  }, [targetDeviceId]);
+
+  React.useEffect(() => {
+    setApprovalId('');
+    setReviewOpen(false);
+    setGeneratedCandidate(null);
+  }, [formSignature]);
+
+  React.useEffect(() => {
     let timer: NodeJS.Timeout;
     if (isGenerating && progress < 90) {
       timer = setTimeout(() => {
@@ -141,7 +212,6 @@ export function ConfiguratorForm() {
     try {
       const jsonString = await generateJson(data);
       setProgress(100);
-
       const blob = new Blob([jsonString], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -175,6 +245,142 @@ a.click();
         setIsGenerating(false);
         setTimeout(() => setProgress(0), 500);
       }, 500);
+    }
+  }
+
+  async function preflightImport(data: ConfiguratorValues) {
+    if (isImporting || !selectedTarget) return;
+    setIsImporting(true);
+    setApprovalId('');
+    setReviewOpen(false);
+    try {
+      const json = await generateJson(data);
+      const candidate = createGeneratedImportCandidate(
+        json,
+        JSON.stringify(data),
+        selectedTarget.id,
+      );
+      setGeneratedCandidate(candidate);
+      const valid = await validateImportCandidate(candidate);
+      if (valid) setReviewOpen(true);
+    } catch (error) {
+      setGeneratedCandidate(null);
+      setValidationMessage(error instanceof Error ? error.message : 'Generation or preflight failed.');
+    } finally {
+      setIsImporting(false);
+    }
+  }
+
+  async function validateImportCandidate(candidate: GeneratedImportCandidate) {
+      if (!isImportCandidateCurrent(candidate, JSON.stringify(watchedValues), targetDeviceId)) return false;
+      try {
+        const response = await fetch('/api/titan-configuration/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operation: 'validate',
+            deviceId: candidate.targetDeviceId,
+            configuration: candidate.json,
+            configurationSite: candidate.site,
+            templateName: candidate.templateName,
+          }),
+        });
+        const data = await response.json() as {
+          ok?: boolean;
+          message?: string;
+          validation?: { issues?: Array<{ message: string }> };
+          vendorErrors?: Array<{ message: string; path?: string }>;
+          diagnostic?: {
+            stage: string;
+            method: string;
+            endpointPath: string;
+            status: number | null;
+            contentType: string | null;
+            responseBodyLength: number | null;
+            durationMs: number;
+            reason: string;
+            sanitizedVendorError?: string;
+          };
+        };
+        if (!response.ok) {
+          const issues = data.validation?.issues?.map((issue) => issue.message).join(' ');
+          const vendor = data.vendorErrors
+            ?.map((issue) => `${issue.path ? `${issue.path}: ` : ''}${issue.message}`)
+            .join(' ');
+          const diagnostic = data.diagnostic
+            ? `${data.diagnostic.reason} ${data.diagnostic.method} ${data.diagnostic.endpointPath}; status=${data.diagnostic.status ?? 'none'}; content-type=${data.diagnostic.contentType ?? 'none'}; body=${data.diagnostic.responseBodyLength ?? 'none'} bytes; duration=${data.diagnostic.durationMs} ms${data.diagnostic.sanitizedVendorError ? `; vendor=${data.diagnostic.sanitizedVendorError}` : ''}`
+            : '';
+          throw new Error(diagnostic || vendor || issues || data.message || 'Import validation failed.');
+        }
+        setValidationMessage('Validated for simulated create-only import.');
+        return true;
+      } catch (error) {
+        setValidationMessage(error instanceof Error ? error.message : 'Validation failed.');
+        return false;
+      }
+  }
+
+  async function authorizeImport() {
+      if (isImporting || !candidateIsCurrent || !generatedCandidate || !selectedTarget) return;
+      setIsImporting(true);
+      try {
+        const response = await fetch('/api/titan-configuration/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operation: 'approve',
+            deviceId: selectedTarget.id,
+            configuration: generatedCandidate.json,
+            configurationSite: generatedCandidate.site,
+            templateName: generatedCandidate.templateName,
+          }),
+        });
+        const data = await response.json() as { ok?: boolean; approval?: { id: string }; message?: string };
+        if (!response.ok || !data.approval) throw new Error(data.message ?? 'Authorization failed.');
+        setApprovalId(data.approval.id);
+        setValidationMessage('Explicit Admin approval confirmed for one simulated import.');
+      } catch (error) {
+        setValidationMessage(error instanceof Error ? error.message : 'Authorization failed.');
+      } finally {
+        setIsImporting(false);
+      }
+  }
+
+  async function importNewJob() {
+      if (!candidateIsCurrent || !generatedCandidate || !selectedTarget || !approvalId) return;
+      setIsImporting(true);
+      try {
+        const response = await fetch('/api/titan-configuration/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            operation: 'deploy',
+            deviceId: selectedTarget.id,
+            configuration: generatedCandidate.json,
+            configurationSite: generatedCandidate.site,
+            templateName: generatedCandidate.templateName,
+            approvalId,
+          }),
+        });
+        const data = await response.json() as {
+          ok?: boolean;
+          mode?: 'mock' | 'real-lab';
+          outcome?: 'simulated' | 'verified' | 'rejected' | 'uncertain';
+          message?: string;
+          attemptId?: string;
+        };
+        if (!response.ok || !data.ok) throw new Error(data.message ?? 'Simulated import failed.');
+        setApprovalId('');
+        setValidationMessage(`${data.message} Audit attempt: ${data.attemptId}`);
+        toast({
+          title: data.mode === 'real-lab' ? 'Real lab import verified' : 'Simulated import complete',
+          description: data.message ?? 'No TITAN device was contacted.',
+        });
+      } catch (error) {
+        setApprovalId('');
+        setValidationMessage(error instanceof Error ? error.message : 'Simulated import failed.');
+      } finally {
+        setIsImporting(false);
     }
   }
 
@@ -381,6 +587,131 @@ a.click();
             )}
           </Button>
         </div>
+        <section className="space-y-3 rounded-lg border border-primary/25 bg-primary/5 p-3 sm:p-4" aria-labelledby="import-new-job-heading">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="import-new-job-heading" className="text-sm font-semibold">Import New Job</h2>
+              <span className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-200">
+                Simulated only
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Create-only mock contract. No TITAN device is contacted and no Job is started, stopped, deleted or overwritten.
+            </p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+            <div className="space-y-1.5">
+              <label htmlFor="target-titan" className="text-xs font-medium">Target TITAN</label>
+              <Select value={targetDeviceId} onValueChange={setTargetDeviceId} disabled={isLoadingDevices || devices.length === 0}>
+                <SelectTrigger id="target-titan" className="h-10">
+                  <SelectValue placeholder={isLoadingDevices ? 'Loading TITAN devices...' : devices.length ? 'Select target TITAN...' : 'Unavailable'} />
+                </SelectTrigger>
+                <SelectContent>
+                  {(['HN', 'HCM'] as const).map((site) => {
+                    const siteDevices = devices.filter((device) => device.site === site);
+                    return siteDevices.length ? (
+                      <SelectGroup key={site}>
+                        <SelectLabel>{site}</SelectLabel>
+                        {siteDevices.map((device) => (
+                          <SelectItem key={device.id} value={device.id}>{device.displayName}</SelectItem>
+                        ))}
+                      </SelectGroup>
+                    ) : null;
+                  })}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button
+              type="button"
+              className="h-10"
+              onClick={() => void form.handleSubmit(preflightImport)()}
+              disabled={!selectedTarget || isGenerating || isImporting}
+            >
+              {isImporting ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Send className="mr-2 size-4" />}
+              Generate &amp; Import
+            </Button>
+          </div>
+          {candidateIsCurrent && generatedCandidate ? (
+            <div className="grid gap-2 rounded-md border border-border/70 bg-background/60 p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <SummaryRow label="Job" value={generatedCandidate.jobName} />
+              <SummaryRow label="Service UID" value={generatedCandidate.jobUid} />
+              <SummaryRow label="Template UID" value={generatedCandidate.templateUid} />
+              <SummaryRow label="Template" value={generatedCandidate.templateName} />
+              <SummaryRow label="Configuration Site" value={generatedCandidate.site} />
+              <SummaryRow label="Target Site" value={selectedTarget?.site ?? 'Select target'} />
+            </div>
+          ) : (
+            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+              <TriangleAlert className="size-4" />
+              Select a target and use Generate &amp; Import to create a fresh validated candidate.
+            </p>
+          )}
+          {!candidateIsCurrent && generatedCandidate && (
+            <p role="alert" className="text-xs text-amber-700 dark:text-amber-200">
+              Configuration changed. Generate again before validation or import.
+            </p>
+          )}
+          {validationMessage && (
+            <p className="break-words rounded-md border border-border/70 bg-background/60 px-3 py-2 text-xs">
+              {validationMessage}
+            </p>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              onClick={() => void authorizeImport()}
+              disabled={!candidateIsCurrent || isImporting || !selectedTarget}
+              variant="outline"
+            >
+              <ShieldCheck className="mr-2 size-4" />
+              Authorize Reviewed Candidate
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void importNewJob()}
+              disabled={!approvalId || !candidateIsCurrent || isImporting}
+            >
+              <Send className="mr-2 size-4" />
+              Run Approved Import
+            </Button>
+          </div>
+        </section>
+        <AlertDialog open={reviewOpen} onOpenChange={setReviewOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Review simulated Job import</AlertDialogTitle>
+              <AlertDialogDescription>
+                A fresh configuration was generated and passed preflight validation. Confirm only if this create-only simulated operation is authorized.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {generatedCandidate && selectedTarget && (
+              <dl className="space-y-1 rounded-md border bg-muted/30 p-3 text-xs">
+                <SummaryRow label="TITAN" value={`${selectedTarget.site} · ${selectedTarget.displayName}`} />
+                <SummaryRow label="Job" value={generatedCandidate.jobName} />
+                <SummaryRow label="Service UID" value={generatedCandidate.jobUid} />
+                <SummaryRow label="Template UID" value={generatedCandidate.templateUid} />
+                <SummaryRow label="Template" value={generatedCandidate.templateName} />
+                <SummaryRow label="Site" value={generatedCandidate.site} />
+              </dl>
+            )}
+            <p className="text-xs font-medium text-amber-700 dark:text-amber-200">
+              This action is simulated by default. A real Control lab import requires explicit server activation and lab approval, and never starts the Job automatically.
+            </p>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={isImporting}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(event) => {
+                  event.preventDefault();
+                  void authorizeImport();
+                  setReviewOpen(false);
+                }}
+                disabled={isImporting}
+              >
+                Authorize simulation
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </form>
       <aside className="min-w-0 xl:sticky xl:top-4">
         <Card className="border-border/80 bg-card/70">
@@ -419,7 +750,6 @@ a.click();
     </Form>
   );
 }
-
 function SummaryRow({ label, value }: { label: string; value: string }) {
   if (!value) return null;
 

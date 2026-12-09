@@ -32,6 +32,8 @@ export const moduleVisibility = {
   standardProfileLibrary: false,
   atemeEditor: false,
   checklist: true,
+  liveEventTopology: true,
+  deviceInventory: true,
 } as const;
 
 export type ModuleVisibilityKey = keyof typeof moduleVisibility;
@@ -120,13 +122,32 @@ const standardProfileLibraryItem: NavigationItem = {
   visibilityKey: 'standardProfileLibrary',
 };
 
+const liveEventTopologyItem: NavigationItem = {
+  label: 'Live Event Topology',
+  href: '/topology',
+  kind: 'route',
+  icon: Network,
+  description: 'Monitor event signal topology, alarms and simulation scenarios.',
+  showOnDashboard: true,
+  visibilityKey: 'liveEventTopology',
+};
+
+const deviceInventoryItem: NavigationItem = {
+  label: 'Device Inventory',
+  href: '/device-inventory',
+  kind: 'route',
+  icon: HardDrive,
+  description: 'Resolve Checklist allocations against the internal physical device inventory.',
+  showOnDashboard: true,
+  visibilityKey: 'deviceInventory',
+};
+
 const plannedItems: NavigationItem[] = [
   { label: 'Debug Package Analyzer', kind: 'planned', icon: FileSearch },
   { label: 'Log Analyzer', kind: 'planned', icon: Activity },
   { label: 'MPEG-TS Inspector', kind: 'planned', icon: Film },
   { label: 'Manifest Inspector', kind: 'planned', icon: FileCode2 },
   { label: 'IP & Multicast Manager', kind: 'planned', icon: Network },
-  { label: 'Device Inventory', kind: 'planned', icon: HardDrive },
   { label: 'Dual Site Auditor', kind: 'planned', icon: Radio },
   { label: 'Signal Flow Mapper', kind: 'planned', icon: Workflow },
   { label: 'SOP Manager', kind: 'planned', icon: ListChecks },
@@ -164,11 +185,12 @@ export const moduleNavigationSections: NavigationSection[] = [
   },
   {
     title: 'Infrastructure',
-    items: plannedItems.slice(5, 9),
+    items: [deviceInventoryItem, ...plannedItems.slice(5, 8)],
   },
   {
     title: 'Operations',
     items: [
+      liveEventTopologyItem,
       {
         label: 'Checklist',
         href: 'https://docs.google.com/spreadsheets/d/1Mo2DWSS1_Av0M-4y6fEiuJW28_rEhL8stT5RWJCDN18/edit?gid=113131217#gid=113131217',
@@ -176,7 +198,7 @@ export const moduleNavigationSections: NavigationSection[] = [
         icon: ListChecks,
         visibilityKey: 'checklist',
       },
-      ...plannedItems.slice(9),
+      ...plannedItems.slice(8),
     ],
   },
   {

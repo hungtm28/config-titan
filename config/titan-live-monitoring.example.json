@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "defaults": {
+    "timeoutMs": 10000,
+    "tlsVerify": true,
+    "role": "Monitoring"
+  },
+  "devices": [
+    {
+      "deviceId": "hn-transcoder-191",
+      "approved": true,
+      "enabled": false,
+      "credentialRef": {
+        "username": "TITAN_191_USERNAME",
+        "password": "TITAN_191_PASSWORD"
+      },
+      "timeoutMs": 10000,
+      "tlsVerify": true,
+      "allowInsecureHttp": true,
+      "role": "Monitoring"
+    }
+  ]
+}

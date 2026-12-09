@@ -10,6 +10,8 @@ Browser
   ├─ Dashboard: catalog count + project metadata + active/planned modules
   ├─ Configurator UI ── Server Actions ── public/templates + ip-mapping-rules.json
   ├─ Advanced Compare UI ── browser File API + public template fetch ── comparison engine
+  ├─ Internal TITAN Configuration UI ── server-only DTO/actions ── synthetic read/mock deployment providers
+  │   └─ optional Control read-only adapter (explicit mode; Inventory + approved Monitoring credentials; GET only)
   ├─ Template Library (Hidden/Inactive) ──── generated catalog metadata (read-only)
   ├─ Standard Profile Library (Hidden/Inactive) ── shared catalog + browser template fetch ── IndexedDB
   ├─ Audit Profile UI ── shared extraction ─ tổng hợp/CSV cục bộ
@@ -240,3 +242,163 @@ Thực hiện theo các gate trong [ROADMAP.md](ROADMAP.md): trước tiên đ�
 - Theme state lưu bằng cookie `theme`; trạng thái sidebar dùng cookie `sidebar_state`. Đây chỉ là tùy chọn UX, không phải cơ chế authentication/authorization.
 - Dashboard lấy số lượng template từ catalog import ở server component; phiên bản app lấy từ `package.json`. Nhãn V13 là chuẩn dự án, không được suy diễn từ `ApiVersion`.
 - Audit Profile chỉ trích xuất/tổng hợp; các Smart Audit engines được giữ độc lập. Compare/Audit không thay đổi Configurator generation, JSON đầu ra, templates, IP mapping hoặc codec/PID business logic.
+
+## 9. Phase 6A - Live Event Topology architecture proposal
+
+Phase 6A là khảo sát và thiết kế cho Live Event Topology; chưa có implementation hoặc dependency mới. Báo cáo đầy đủ tại [LIVE_EVENT_TOPOLOGY_PHASE6A.md](LIVE_EVENT_TOPOLOGY_PHASE6A.md).
+
+Kiến trúc module đề xuất tách:
+
+```text
+Checklist Source Adapter
+  -> XLSX Parser / Event Discovery
+  -> Device + Job Mapping
+  -> Topology Template Engine
+  -> Topology Generator
+  -> Manual Override Manager
+  -> Monitoring Wall
+       ├─ Device State Provider
+       ├─ Signal State Provider
+       ├─ Alarm Engine
+       └─ Event Rotation Engine
+```
+
+Các boundary bắt buộc:
+
+- Source snapshot, generated topology và manual overrides là ba lớp dữ liệu độc lập.
+- Checklist, XLSX bytes, credential, IP/VLAN và source notes nhạy cảm không vào client/public bundle, log hoặc fixture.
+- `LocalXlsxEventProvider` và `MockDeviceProvider` là ưu tiên đầu của Phase 6B; Google Drive/Sheets chỉ đọc sau khi auth, retention và security policy được duyệt.
+- Google Drive native Sheets và XLSX trên Drive cần adapter khác nhau; file source không được hardcode theo ID trong business logic.
+- Link suy ra từ planning phải phân biệt với link được live API xác minh. Không dùng trạng thái xanh khi chưa có state provider.
+- Physical Device ID và Event Job ID không đồng nhất; device state được chia sẻ giữa Event, còn Job/Signal alarm giữ scope riêng.
+- `@xyflow/react` chỉ là ứng cử viên topology library; chưa được duyệt hoặc thêm dependency trong Phase 6A.
+
+Các model ban đầu gồm `ChecklistSource`, `SourceSnapshot`, `Event`, `EventAllocation`, `Device`, `DeviceRole`, `Job`, `TopologyTemplate`, `TopologyNode`, `TopologyEdge`, `ManualOverride`, `MappingConflict`, `DeviceState`, `SignalState`, `Alarm` và `EventHealth`.
+
+Checklist thực tế và editor cũ chưa được xác minh: Google Drive yêu cầu đăng nhập trong môi trường khảo sát; website editor tham chiếu chỉ hiện được màn hình nhập tên và source chưa tồn tại trong workspace. Phase 6B phải bắt đầu từ workbook/fixture đã khử nhạy cảm và source/license editor cũ, không suy schema hoặc reuse từ giao diện công khai.
+
+### Phase 6B đã triển khai
+
+- Quyết định tái sử dụng editor cũ bị hủy; Topology Editor mới được xây bằng `@xyflow/react`.
+- Route hoạt động gồm `/topology`, `/topology/editor` và `/topology/settings`.
+- `read-excel-file` đọc workbook ở browser; import hỗ trợ các block HN/HCM/Satellite, thời gian dạng `08h00`, date trong title và nội dung đa dòng. Workbook bytes và Event import không được ghi LocalStorage.
+- `LocalStorage` trong prototype chỉ lưu settings non-secret, layout position, manual node/edge và history cục bộ. Không lưu credential hoặc raw workbook.
+- Nếu tab còn mở và đã chọn file XLSX, “Đồng bộ ngay” xử lý lại file trong memory; scheduler browser kiểm tra lúc 05:00 `Asia/Ho_Chi_Minh`. Đồng bộ nền khi tab đóng vẫn cần server job.
+- Module giữ provider boundary cho Event, Device và Signal; Phase 6B chỉ dùng Local XLSX và Mock/Simulation provider.
+
+### Phase 6B.1 - sửa mapping và rendering
+
+- XLSX parser đổi từ một header dùng xuyên sheet sang state machine theo block: HN, HCM và Satellite.
+- Site chỉ nhận `HN`, `HCM` hoặc `Unknown`; Satellite được giữ riêng dưới `contributionType`.
+- Header quyết định mapping cột. Chỉ hai schema cũ `RX Studio / Titan Encoder / Titan backup / Job` dùng thêm content signature đã xác minh (`GW`, `De`, `Cabin`, `Enc`) để phân vai trò.
+- Credential, BISS, raw network address và route detail không tạo node label. Các giá trị chưa đủ căn cứ được ẩn dưới generic role hoặc Mapping Warning.
+- Generator hoàn toàn data-driven: không tạo placeholder cho role không có trong allocation; thiếu Job không làm mất node thiết bị.
+- Monitoring Wall và Editor dùng chung `TopologyFlow`/`topologyToFlow`. Canvas có React Flow provider, kích thước cố định, fit view và empty state.
+- LocalStorage chỉ lưu layout và topology override đã sanitize; workbook/Event import tiếp tục chỉ tồn tại trong memory.
+- Workspace cung cấp `saveTopology()` để Editor lưu override và Monitoring Wall nhận phiên bản đã chỉnh sửa ngay trong cùng session.
+
+### Phase 6B.2 - Signal Source khi không dùng Gateway
+
+- `EventAllocation`/`TopologyNode` phân biệt `device` và `signal-source`.
+- Source `IP/Port/VLAN/URL` chỉ trở thành logical node khi Event không có Gateway hoặc Gateway content signature đã xác minh.
+- Khi Gateway tồn tại, Source Data và Raw Input chỉ là metadata tiềm năng; không tạo node trước Gateway.
+- Parser hỗ trợ IPv4, IP:Port, multicast, UDP/SRT/RTP URL và reference rút gọn `9.xxx`, `10.xxx`.
+- `9.xxx` map VLAN 62 và `10.xxx` map VLAN 50 theo ngữ cảnh source column. Không bổ sung octet để suy diễn full IP.
+- Signal source dedupe theo reference, branch và VLAN; không gộp hai source cùng reference nhưng khác vai trò/VLAN.
+- Generator nối source tới role thiết bị kế tiếp thực tế; có thể bỏ qua Decoder/Cabin và nối trực tiếp tới Transcoder/Origin.
+
+### Phase 6B.2 - Event Lifecycle, soft delete và mapping TITAN
+
+- LocalStorage chỉ lưu lifecycle metadata `{ eventId, status, updatedAt }`; workbook, credential và mapping payload không được lưu.
+- Event ID stable theo source/sheet/block/row; re-import cùng workbook áp dụng lại trạng thái ended/deleted thay vì tạo Event mới.
+- `ended`/`deleted` không được tính trong Alarm hoặc Auto Switch. Ended Event vẫn được chọn thủ công, hiển thị OFF theo Event; không điều khiển nguồn điện thiết bị.
+- Delete là soft delete và có restore trong Settings, kể cả khi Event chưa được load lại sau reload.
+- Transcoder cell được nhóm theo physical TITAN ID. Một TITAN node giữ danh sách H264/H265/A/B Jobs; NEA-Live node giữ nhiều Channel.
+- Job continuation line không tạo thiết bị mới; không tạo node từ operation note như `Main: OK` hoặc `(BK): OK`.
+
+### Phase 6C.3b - Server sync và HN First
+
+- `src/instrumentation.ts` khởi động `DriveSyncManager` trong Node runtime. Timer độc lập browser và dùng metadata check mặc định 5 phút.
+- `DriveSyncManager` cung cấp single-flight, timeout, exponential backoff, stale/no-data state và một in-memory rolling cache. Không có SQLite, database hay raw-workbook persistence.
+- `GoogleDriveEventProvider` tiếp tục là metadata-first boundary; parser chỉ được gọi sau change detection. Kết quả được reconcile theo identity rồi retention tại application layer.
+- Rolling cache tính operational day theo `Asia/Ho_Chi_Minh` và cutoff 05:00; giữ current day, hai ngày trước, future và active exception.
+- Workspace giữ nguyên parser snapshot nhiều site, nhưng `visibleEventsForSite()` đặt Event Site mặc định HN cho Monitoring Wall, list, editor và rotation/counters. Device Site không dùng bộ lọc Event Site, nên cross-site backups của Event HN còn trong topology.
+- Session HttpOnly giữ Viewer/Operator/Admin. Chỉ Admin đổi source config; Operator sync; Viewer đọc status. Connector vẫn read-only.
+
+### Phase 6D.1 - Device Inventory & Resolver
+
+- `src/modules/device-inventory/` tách domain schema, synthetic adapter, local server loader, resolver và provider capability boundary.
+- Local inventory chỉ được `inventory-loader.ts` đọc từ absolute server path ngoài repository/public. Client không gửi path, credential hay raw config; endpoint yêu cầu Viewer+.
+- Resolver phân biệt Device Site/Event Site và chỉ nhận exact management address, contextual suffix trong site/block hoặc explicit alias. Không fuzzy-match, không dùng multicast để suy control IP.
+- `GeneratedTopology` nhận inventory tùy chọn để gắn canonical device ID/address/display identity. Kết quả unresolved/ambiguous giữ allocation gốc cùng reason.
+- Monitoring provider interfaces chỉ khai báo capability; TITAN Live/PILOT/NEA broker/DVR là `prepared`, TITAN Edge Direct và Grafana Temperature là `deferred`. Không có HTTP connector trong phase này.
+- HCM Decoder/Encoder nằm ngoài active inventory. KUMO là physical-only, không thuộc monitoring inventory.
+
+### Phase 6D.1b - Deterministic classification
+
+- Resolver phân biệt `siteEvidence=explicit|inherited`. R1 chỉ override inherited Event Site cho Backup Transcoder có unique verified HCM address/suffix; explicit conflict giữ Unresolved.
+- KUMO được phân loại bằng raw role/source column/candidate thành `physical-only`; Nimble/logical source thành `logical-signal`.
+- NEA generic không được ép thành physical device. `LogicalDeviceGroup` giữ channel identity/evidence, candidate physical IDs và verified physical IDs riêng; association state `PendingDiscovery|MissingChannelIdentity|Resolved|Ambiguous|NotFound`.
+- Physical Resolution Rate chỉ chia trên eligible physical allocations. Classification Coverage tính category đã nhận diện; LogicalGroup không được cộng vào Resolved.
+- `NeaChannelProvider` là interface chuẩn bị cho discovery/multi-device association; chưa có implementation HTTP/polling.
+
+### Phase 6D.2a - Monitoring Core
+
+- `src/modules/monitoring-core/` tách domain, policy, normalization, state cache, scheduler, provider contracts, fake adapter và server runtime.
+- State tách Reachability, Health, Workload, Freshness, Capability và MonitoringStatus; missing metric giữ `null/unknown`, không đổi thành zero/healthy.
+- Policy chỉ tạo task từ verified inventory physical identity. HN + HCM Gateway/NEA là continuous; HCM Transcoder là event-driven và dedupe theo device/provider/capability.
+- Scheduler server singleton được dependency-injected; single-flight, bounded concurrency, timeout/abort, retry/backoff+jitter, throttling và graceful stop. Google Drive scheduler độc lập.
+- Cache RAM theo device/capability/source chỉ giữ latest valid observation, attempt/success/error/freshness/failure count. Out-of-order observation bị từ chối.
+- Monitoring API là cache projection Viewer+, không expose raw payload/config và không trigger real polling.
+
+Phase 6D.3c keeps capability execution inside `PollingScheduler`, but adds a
+device-level collection boundary: only one capability task may run per device.
+Jobs observations control the Active/Idle/Unknown collection mode; Input/Output
+and Alarms tasks become no-op skips outside Active mode. TITAN provider response
+caching is limited to validated service metadata/state and never stores raw
+payloads.
+- Real connectors/polling/UI integration/Shared Workspace State không nằm trong Phase 6D.2a.
+
+### Phase 6D.2b - Shared Workspace State
+
+- `src/modules/shared-workspace/` là source of truth cho lifecycle, tombstone, override delta và canonical Drive source. State JSON nằm ngoài repository/public qua server-only directory env.
+- Repository dùng schema validation, serialized mutations, revision CAS, atomic temporary file + rename; corrupt file trả unavailable và không bị thay bằng empty.
+- Viewer đọc; Operator mutate lifecycle/override/import; Admin thêm source configuration. Same-origin và schema validation chạy backend.
+- Browser refresh nhẹ theo 5s/focus; mutation chỉ apply UI sau server success. Conflict trả state mới, không silent last-write-wins.
+- Drive sync re-applies tombstones và active exceptions sau reconcile. Restart bootstrap source chỉ từ allowlisted persisted config.
+- Monitoring policy đọc lifecycle canonical; future/ended/deleted Events không trực tiếp kích hoạt HCM event-driven polling, một device còn Event active khác vẫn eligible.
+
+### Phase 6D.2c - Monitoring UI Integration
+
+- `MonitoringClientProvider` ở root đọc `/api/topology/monitoring` một request single-flight mỗi interval, giữ last-valid projection khi lỗi và không trigger polling.
+- Monitoring projection keyed bằng canonical physical device ID được share giữa Inventory và Topology. React Flow graph/draft/workspace state độc lập khỏi monitoring refresh.
+- KUMO/Nimble/NEA LogicalGroup/Unresolved không lookup physical observation. Missing/unsupported/no-data giữ Unknown/dash, không Normal/zero.
+- Settings chỉ hiển thị engine/policy/cache read-only; không có start polling hay connector control.
+
+### Phase 6D.1c - Dual-site Encoder and navigation
+
+- Physical inventory scope is 56 devices across HN/HCM; monitoring policy is
+  separate from provider availability. Continuous policy includes 36 devices
+  and 20 HCM Transcoders remain event-driven.
+- Encoder Checklist allocations preserve physical suffix, channel names and
+  abbreviated output references. Multiple channel allocations aggregate into one
+  physical node; output VLAN metadata never becomes device identity.
+- Management URLs are resolved centrally from verified inventory metadata.
+  Components never construct host-specific URLs or initiate device requests.
+
+### Phase 6D.3b - TITAN Live Single Device Connector
+
+- Adapter server-only `monitoring-core/adapters/titan-live/` tách configuration,
+  HTTP transport, Zod validators, normalization và provider. Provider tái sử dụng
+  `PollingScheduler` và `MonitoringStateCache`; không có scheduler hoặc database riêng.
+- Allowlist cứng giai đoạn hiện tại chỉ nhận `hn-transcoder-191`. Base URL phải
+  khớp management address đã hydrate từ private inventory; Basic credential và
+  URL chỉ đọc process environment server-side.
+- Chỉ API GET được dùng. Mọi transport/auth/endpoint/schema failure được chuyển
+  thành provider failure riêng; lỗi một capability không biến device/unrelated
+  provider thành offline.
+- Provider normalization giữ missing CPU/RAM là null, configured service khác
+  running service, alarm severity chưa xác minh vẫn conservative và input/output
+  status lạ không được suy thành healthy.
+- Real polling vẫn mặc định disabled. Khi được bật, instrumentation khởi tạo
+  một provider, concurrency 1; Monitoring API vẫn chỉ đọc cache.

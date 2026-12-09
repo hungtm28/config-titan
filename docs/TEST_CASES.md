@@ -219,6 +219,115 @@ Synthetic `Business:` tests bao phủ root object/array, đa Job, Job thứ hai 
 | UI-07 | Configurator generate/export, Compare nested diff, Audit CSV, Ateme editor export | So sánh nghiệp vụ/output với Golden Master và hành vi trước Phase 3; UI restyling không đổi kết quả. |
 | UI-08 | Template Library search/filter/sort/details | Hiển thị đủ metadata catalog; Disabled/Invalid vẫn xem được nhưng không xuất hiện trong selector dùng template; UI không ghi localStorage/source/API. |
 
+## Phase 6C.3b — Auto Sync, Rolling Cache & HN First
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| SYNC-01 | Metadata Drive không đổi | Không download và không parse lại XLSX; last-known-good snapshot được giữ. |
+| SYNC-02 | Metadata Drive đổi | Download/parse một lần, reconcile theo Event identity và thay source version. |
+| SYNC-03 | Manual sync trùng scheduled sync | Một operation thực tế; caller thứ hai nhận cùng in-flight promise. |
+| SYNC-04 | Sync timeout/Drive lỗi sau khi từng thành công | Status Stale; snapshot tốt còn trong RAM và có Error/Next Sync. |
+| SYNC-05 | Restart rồi Drive lỗi trước sync thành công | Snapshot RAM rỗng; UI hiển thị No Data, không dùng dữ liệu giả. |
+| RET-01 | 05:00 Việt Nam | Operational day chuyển đúng tại cutoff; `checklistDate` nguồn không đổi. |
+| RET-02 | Event trong current day, 2 ngày trước, future | Được giữ; ngày cũ hơn retention bị loại. |
+| RET-03 | Event active vượt retention | Được giữ qua active exception. |
+| REC-01 | Sync đổi ID nhưng giữ identity | Reconcile một Event, giữ legacy ID để lifecycle/manual override vẫn áp dụng. |
+| HN-01 | Workbook có Event HN và HCM | Chỉ HN xuất hiện trên Wall, list, editor selector, rotation và counters. |
+| HN-02 | Event HN dùng backup device Site HCM | Backup node còn trong topology; không bị lọc bởi Event Site. |
+| HN-03 | KUMO allocation | KUMO là physical topology node; không có monitoring Connected/Normal giả. |
+| AUTH-01 | Viewer gọi Sync hoặc user không đăng nhập đổi source | Backend trả unauthorized; không mutate scheduler config/snapshot. |
+
+Automated `Business:` coverage mới nằm trong `drive-sync-phase6c3b.test.mjs`; các provider/role tests hiện có tiếp tục kiểm tra unchanged metadata, metadata validation và role boundary.
+
+## Phase 6D.3b — TITAN Live Single Device Connector
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| TL-01 | Real polling flag không bật hoặc config thiếu | Provider không được tạo; không gửi request; UI giữ No Data/Unknown. |
+| TL-02 | Allowlist có device khác/thiếu `hn-transcoder-191` | Configuration bị từ chối; không fallback theo suffix/subnet. |
+| TL-03 | Base URL không khớp management address từ private inventory | Provider bị từ chối. |
+| TL-04 | TLS verification bị cấu hình tắt | Provider bị từ chối. |
+| TL-05 | 401/403, 404, invalid JSON/schema, timeout | Error được phân loại; credential/raw response không lộ; last-valid state được giữ. |
+| TL-06 | Missing CPU/RAM | Giá trị giữ null/dash; không chuyển thành zero. |
+| TL-07 | Service configured nhưng Stopped/Offline | Không được tính Running Job. |
+| TL-08 | Unknown alarm severity/input-output status | Không suy thành critical/healthy; giữ semantics conservative. |
+| TL-09 | Single in-flight provider observation | Scheduler single-flight/concurrency 1, không request theo browser/Event/node. |
+| TL-10 | Other provider/device failure | Failure isolation; 50 device còn lại giữ policy/state hiện có. |
+| TL-11 | Live single-device UAT | Đối chiếu version/CPU/RAM/jobs/alarms/input-output với giao diện thiết bị, GET-only, không control state. |
+
+Automated synthetic coverage nằm trong `monitoring-core.test.mjs`. TL-11 là
+blocker chờ owner cấu hình base URL và Basic-auth credential trên server local;
+không được mô phỏng thành PASS khi chưa có cấu hình.
+
+## Phase 6D.1 — Device Inventory & Resolver
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| INV-01 | Synthetic inventory HN/HCM | 51 total, HN 28, HCM shared 23. |
+| INV-02 | Duplicate ID hoặc management address | Validation fail rõ ràng, không load. |
+| INV-03 | Inventory không cấu hình/đường dẫn invalid | `Inventory Not Configured`; không hiển thị 51 thiết bị giả. |
+| RES-01 | Exact management IP | Resolve đúng canonical device identity. |
+| RES-02 | Suffix thiếu context / đủ site+block | Thiếu context không chọn; đủ context resolve duy nhất. |
+| RES-03 | Suffix nhiều candidate | Ambiguous, không tự chọn. |
+| RES-04 | Multicast allocation | OutOfScope; không suy control IP. |
+| RES-05 | Một device có nhiều Job | Jobs cùng physical device identity. |
+| HN4-01 | GW64/Transcoder Backup/NEA .223-.224 HCM | Cross-site shared devices resolve cho Event HN. |
+| HN4-02 | HCM Decoder/Encoder | OutOfScope khỏi active inventory. |
+| HN4-03 | KUMO | PhysicalOnly, không vào monitoring inventory. |
+| UI4-01 | Search/filter/detail | Site/Block/Product filter và Device Detail hoạt động; Unknown được giữ Unknown. |
+| SEC4-01 | Không có session / Viewer / Operator / Admin | Inventory chỉ Viewer+ được đọc; không có path mutation endpoint. |
+
+## Phase 6D.1b — Deterministic Resolver Enhancement
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| R1-01 | HCM Backup exact IP hoặc verified suffix, site inherited | Resolve duy nhất HCM Transcoder; Event Site HN không đổi. |
+| R1-02 | Explicit Device Site conflict / unknown suffix / multicast | Giữ Unresolved; không override/fuzzy/add device. |
+| R2-01 | KUMO chỉ có trong raw role hoặc source column | PhysicalOnly; không monitoring state. |
+| R3-01 | Nimble logical candidate / valid physical evidence | LogicalSignal khi thiếu physical evidence; physical evidence vẫn được resolve độc lập. |
+| R4-01 | Generic NEA có/không Channel | LogicalGroup PendingDiscovery/MissingChannelIdentity; verified IDs rỗng. |
+| R4-02 | NEA exact physical IP/alias | Physical Resolved không chuyển thành LogicalGroup. |
+| MET-01 | LogicalGroup/PhysicalOnly/LogicalSignal | Không cộng vào resolved physical; rate và coverage tính riêng. |
+
+## Phase 6D.2a — Monitoring Core Framework
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| MON-01 | Inventory policy count | 31 continuous, 20 HCM event-driven; unresolved/logical/KUMO không tạo task. |
+| MON-02 | Nhiều Event dùng một device | Một task/device/provider/capability; Event ended không tắt nếu Event khác còn active. |
+| MON-03 | Concurrent tick, timeout, retry | Single-flight, concurrency bounded, abort/timeout, retry tối đa và backoff. |
+| MON-04 | Cache success/failure/stale/no-data | Latest valid giữ nguyên; failure không ghi zero; stale TTL và out-of-order reject. |
+| MON-05 | Missing/unsupported/idle/HTTP success | Missing != zero, Unsupported != unhealthy, Idle != unreachable, success != healthy. |
+| MON-06 | Provider offline/auth failure | Không biến mọi device thành unreachable/hardware failure. |
+| MON-07 | Monitoring API authorization | Viewer+ đọc projection; unauthorized 401; raw provider data/credentials không expose. |
+| MON-08 | No real HTTP connector | Test/fake adapter only; no device request hoặc polling thật. |
+
+## Phase 6D.2b — Shared Workspace State
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| WS-01 | Hai client edit cùng revision | Một write thành công; client khác nhận 409 + state mới. |
+| WS-02 | Restart/corrupt JSON | Restart reload state; corrupt file báo unavailable, không silent overwrite. |
+| WS-03 | End/Hide/Restore/tombstone | Mọi client refresh cùng state; hidden Event không tái xuất sau sync. |
+| WS-04 | Drive source Admin change | Allowlist validated, persisted, scheduler restart recovery; Operator bị từ chối. |
+| WS-05 | Retention current/2 days/future/active exception | Chỉ state ngoài policy bị cleanup; source config giữ nguyên. |
+| WS-06 | LocalStorage migration | Confirmed import idempotent; không ghi đè server entry hiện hữu. |
+| WS-07 | Event-driven monitoring eligibility | Future/ended/hidden không poll; shared device còn Event active vẫn eligible. |
+| WS-08 | Server unavailable/cross-origin/unauthorized | UI không báo mutation success; backend trả 401/403/409 phù hợp. |
+
+## Phase 6D.2c — Monitoring UI Integration
+
+| ID | Kịch bản | Kết quả mong đợi |
+|---|---|---|
+| MUI-01 | Add Node chưa Save, monitoring refresh nhiều lần | Draft node không bị reset; layout/editor state độc lập monitoring. |
+| MUI-02 | Monitoring fetch lỗi/timeout | Last-valid state giữ lại, UI stale/unavailable; graph không reset. |
+| MUI-03 | CPU/RAM/Temperature/running Jobs missing | Hiển thị dash/Unknown, không zero/healthy. |
+| MUI-04 | KUMO/Nimble/NEA LogicalGroup | Không inherit physical observation. |
+| MUI-05 | Một physical device ở nhiều Event | Một projection dùng chung theo stable device ID. |
+| MUI-06 | Checklist Job vs observed running Job | Checklist count không hiển thị như Running Job. |
+| MUI-07 | Settings engine status | Real polling false, provider/task/cache/policy chỉ read-only. |
+| MUI-08 | Existing rotation/pin | Monitoring refresh không đổi Event selection/pin/rotation behavior. |
+
 ## Template Catalog Management — Phase 4A.2
 
 | ID | Kịch bản | Kết quả mong đợi |

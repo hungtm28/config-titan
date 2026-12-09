@@ -8,6 +8,12 @@ const { compareJson, selectLegacyArrayRoot } = require('../../src/lib/comparison
 const { applyIgnoreRules } = require('../../src/lib/comparison/diff-engine.ts');
 const { compareTitanJobs, extractTitanJobs } = require('../../src/lib/comparison/job-matching.ts');
 const {
+  DEFAULT_IGNORED_PATHS,
+  IGNORE_PRESETS,
+  resetDefaultIgnoredPaths,
+} = require('../../src/lib/comparison/ignore-presets.ts');
+const { extractConfigurationPatch } = require('../../src/lib/comparison/patch.ts');
+const {
   MAX_JSON_FILE_BYTES,
   MAX_JSON_NODES,
   JsonInputError,
@@ -21,6 +27,213 @@ const {
   createCsvDifferenceReport,
   createJsonDifferenceReport,
 } = require('../../src/lib/comparison/export.ts');
+
+test('Business: TITAN runtime filters are enabled by default and optional filters remain unchecked', () => {
+  assert.deepEqual(DEFAULT_IGNORED_PATHS.sort(), [
+    '$[*].Device.Template.UID',
+    '$[*].LoadMessage',
+    '$[*].Loads',
+    '$[*].State',
+    '$[*].ThumbnailUrl',
+    '$[*].UID',
+  ].sort());
+  for (const label of [
+    'Logos',
+    'Video Input PID',
+    'Audio Input PID',
+    'Advanced Audio Configuration',
+  ]) {
+    assert.equal(IGNORE_PRESETS.find((preset) => preset.label === label)?.defaultIgnored, false);
+  }
+  const reset = resetDefaultIgnoredPaths(['$.custom.path', '$[*].Logos']);
+  assert.equal(reset.includes('$.custom.path'), true);
+  assert.equal(reset.includes('$[*].Logos'), false);
+  assert.deepEqual(reset.filter((path) => DEFAULT_IGNORED_PATHS.includes(path)).sort(), [...DEFAULT_IGNORED_PATHS].sort());
+});
+
+test('Business: default runtime filters isolate runtime and generated identifiers from configuration', () => {
+  const source = {
+    UID: 'runtime-job-a',
+    State: {
+      StreamInfo: { Resolution: '2560x1440', FrameRate: 59.94, PID: 257, Bitrate: 9000000 },
+      EtrStatistics: { PIDErrors: 12 },
+      Statistics: { OutputBitrates: [1] },
+      AudioLevels: [-10],
+      Latency: 300,
+      ActiveOutputIndexes: [0],
+      State: 'Encoding',
+      Monitoring: 'Online',
+      VideoQualities: [95],
+    },
+    LoadMessage: 'changed',
+    Loads: [50],
+    ThumbnailUrl: 'synthetic-a',
+    Device: { Template: {
+      UID: 'template-a',
+      Name: 'Template',
+      GlobalConfiguration: { AdvancedAudioConfiguration: { Loudness: true } },
+    } },
+    Input: [{ IPInputList: [{ Url: 'udp://source', Interface: 'src', Mode: 'Default', Codec: 'Auto', FrameSize: { Width: 1920 }, Bitrate: 40000000 }] }],
+    DRM: true,
+  };
+  const reference = structuredClone(source);
+  reference.UID = 'runtime-job-b';
+  reference.State.StreamInfo.Resolution = '1920x1080';
+  reference.State.StreamInfo.FrameRate = 50;
+  reference.State.StreamInfo.PID = 110;
+  reference.State.StreamInfo.Bitrate = 10000000;
+  reference.State.EtrStatistics.PIDErrors = 0;
+  reference.State.Statistics.OutputBitrates = [2];
+  reference.State.AudioLevels = [-20];
+  reference.State.Latency = 100;
+  reference.State.ActiveOutputIndexes = [1];
+  reference.State.State = 'Stopped';
+  reference.State.Monitoring = 'Offline';
+  reference.State.VideoQualities = [100];
+  reference.LoadMessage = 'original';
+  reference.Loads = [10];
+  reference.ThumbnailUrl = 'synthetic-b';
+  reference.Device.Template.UID = 'template-b';
+  reference.Input[0].IPInputList[0].FrameSize.Width = 1280;
+  reference.Input[0].IPInputList[0].Bitrate = 20000000;
+  reference.DRM = false;
+
+  const result = compareJson(source, reference, DEFAULT_IGNORED_PATHS);
+  const paths = result.rows.map((row) => row.path);
+  assert.equal(paths.includes('$.State'), false);
+  assert.equal(paths.some((path) => path.startsWith('$.State')), false);
+  assert.equal(paths.some((path) => path.endsWith('.LoadMessage')), false);
+  assert.equal(paths.some((path) => path.endsWith('.Loads')), false);
+  assert.equal(paths.some((path) => path.endsWith('.ThumbnailUrl')), false);
+  assert.equal(paths.some((path) => path === '$.UID'), false);
+  assert.equal(paths.some((path) => path === '$.Device.Template.UID'), false);
+  assert.equal(paths.includes('$.Input[0].IPInputList[0].FrameSize.Width'), true);
+  assert.equal(paths.includes('$.Input[0].IPInputList[0].Bitrate'), true);
+  assert.equal(paths.includes('$.DRM'), true);
+});
+
+test('Business: optional PID and advanced audio filters keep structural differences visible', () => {
+  const source = [{
+    Mapping: {
+      PidMappingList: [{
+        VideoInputTrack: [{ ID: 257, Codec: 'AVC' }],
+        AudioInputTrack: [{ ID: 256, Language: 'eng' }],
+      }],
+    },
+    Device: { Template: { GlobalConfiguration: { AdvancedAudioConfiguration: { Loudness: true } } } },
+    Input: [{ IPInputList: [{ Url: 'main' }, { Url: 'backup' }] }],
+  }];
+  const reference = structuredClone(source);
+  reference[0].Mapping.PidMappingList[0].VideoInputTrack[0].ID = 110;
+  reference[0].Mapping.PidMappingList[0].AudioInputTrack[0].ID = 111;
+  delete reference[0].Device.Template.GlobalConfiguration.AdvancedAudioConfiguration;
+  reference[0].Input[0].IPInputList.pop();
+
+  const raw = compareJson(source, reference);
+  assert.equal(raw.rows.some((row) => row.path.endsWith('VideoInputTrack[0].ID')), true);
+  assert.equal(raw.rows.some((row) => row.path.endsWith('AudioInputTrack[0].ID')), true);
+  assert.equal(raw.rows.some((row) => row.path.endsWith('AdvancedAudioConfiguration')), true);
+
+  const optionalPaths = IGNORE_PRESETS
+    .filter((preset) => preset.group === 'Optional')
+    .map((preset) => preset.path);
+  const filtered = compareJson(source, reference, [
+    ...optionalPaths,
+    '$[*].Input[*].IPInputList[*].Url',
+  ]);
+  assert.equal(filtered.rows.some((row) => row.path.endsWith('VideoInputTrack[0].ID')), false);
+  assert.equal(filtered.rows.some((row) => row.path.endsWith('AudioInputTrack[0].ID')), false);
+  assert.equal(filtered.rows.some((row) => row.path.endsWith('AdvancedAudioConfiguration')), false);
+  assert.equal(filtered.rows.some((row) => row.path === '$[0].Input[0].IPInputList[1]'), true);
+});
+
+test('Business: configuration patch always excludes runtime even when runtime filters are unchecked', () => {
+  const source = {
+    UID: 'job-a',
+    State: { State: 'Encoding', Statistics: { Bitrate: 1 } },
+    LoadMessage: 'loading',
+    Loads: [1],
+    ThumbnailUrl: 'a',
+    Device: { Template: { UID: 'template-a', Name: 'configured-template' } },
+    Input: [{ IPInputList: [{ Url: 'udp://new' }] }],
+  };
+  const reference = {
+    UID: 'job-b',
+    State: { State: 'Stopped', Statistics: { Bitrate: 2 } },
+    LoadMessage: 'stopped',
+    Loads: [2],
+    ThumbnailUrl: 'b',
+    Device: { Template: { UID: 'template-b', Name: 'old-template' } },
+    Input: [{ IPInputList: [{ Url: 'udp://old' }] }],
+  };
+  const patch = extractConfigurationPatch(compareJson(source, reference).rows);
+  assert.deepEqual(patch.map((entry) => entry.path), [
+    '$.Device.Template.Name',
+    '$.Input[0].IPInputList[0].Url',
+  ]);
+});
+
+test('Business: missing tracks, profiles and destinations remain visible with value filters', () => {
+  const source = {
+    VideoTracks: [{ Name: 'video-a' }],
+    AudioTracks: [{ Name: 'audio-a' }, { Name: 'audio-b' }],
+    Outputs: [{ Outputs: [{ Url: 'main' }, { Url: 'backup' }] }],
+    Profiles: [{ Name: 'p1' }, { Name: 'p2' }],
+  };
+  const reference = structuredClone(source);
+  reference.VideoTracks.pop();
+  reference.AudioTracks.pop();
+  reference.Outputs[0].Outputs.pop();
+  reference.Profiles.pop();
+  const result = compareJson(source, reference, [
+    '$[*].Mapping.PidMappingList[*].VideoInputTrack[*].ID',
+    '$[*].Mapping.PidMappingList[*].AudioInputTrack[*].ID',
+    '$[*].Outputs[*][*].Outputs[*].Url',
+  ]);
+  assert.equal(result.rows.some((row) => row.path === '$.AudioTracks[1]'), true);
+  assert.equal(result.rows.some((row) => row.path === '$.VideoTracks[0]'), true);
+  assert.equal(result.rows.some((row) => row.path === '$.Outputs[0].Outputs[1]'), true);
+  assert.equal(result.rows.some((row) => row.path === '$.Profiles[1]'), true);
+});
+const {
+  sanitizeTitanDevices,
+  syntheticTitanJobConfiguration,
+  syntheticTitanJobs,
+} = require('../../src/modules/titan-configuration/application/synthetic-provider.ts');
+
+test('Business: TITAN configuration selector is inventory-backed and sanitized', () => {
+  const inventory = [
+    {
+      id: 'hcm-titan-2', displayName: 'HCM TITAN 2', site: 'HCM',
+      productFamily: 'TITAN Live', managementAddress: '198.51.100.2',
+    },
+    {
+      id: 'hn-nea', displayName: 'HN NEA', site: 'HN',
+      productFamily: 'NEA-Live', managementAddress: '198.51.100.3',
+    },
+    {
+      id: 'hn-titan-1', displayName: 'HN TITAN 1', site: 'HN',
+      productFamily: 'TITAN Edge', managementAddress: '198.51.100.1',
+    },
+  ];
+  const result = sanitizeTitanDevices(inventory);
+  assert.deepEqual(result.map((device) => device.uid), ['hcm-titan-2']);
+  assert.equal(JSON.stringify(result).includes('198.51.100'), false);
+});
+
+test('Business: synthetic TITAN Jobs use stable UIDs and defer full JSON generation', () => {
+  const first = syntheticTitanJobs('hn-titan-1');
+  const second = syntheticTitanJobs('hn-titan-1');
+  assert.deepEqual(first, second);
+  assert.deepEqual(first.map(({ name, state }) => ({ name, state })), [
+    { name: 'Synthetic Primary H264', state: 'Running' },
+    { name: 'Synthetic Backup H265', state: 'Stopped' },
+  ]);
+  assert.equal(syntheticTitanJobConfiguration('hn-titan-1', 'missing'), null);
+  const configuration = syntheticTitanJobConfiguration('hn-titan-1', first[0].uid);
+  assert.equal(configuration?.uid, first[0].uid);
+  assert.equal(configuration?.value[0].Name, first[0].name);
+});
 
 test('Business: identical JSON and object key order produce only matched rows', () => {
   const first = compareJson({ b: 2, a: { x: true } }, { a: { x: true }, b: 2 });
