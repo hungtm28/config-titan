@@ -5,6 +5,7 @@
     "4K_2audio.json",
     "4K_3Audio.json",
     "EPL_4K_2audio.json",
+    "EPL_4K_3audio_gop.json",
     "EPL_4KA_1audio.json",
     "EPL_4KA_2audio.json",
     "EPL_4KA_3audio.json",
@@ -91,6 +92,22 @@
       "displayOrder": 4,
       "fileSize": 393050,
       "contentHash": "67b2aeeda97882b57251905d6ecc5916e849219c385560239464cb45866a793c",
+      "jobCount": 2,
+      "detectedCodecs": [
+        "H264",
+        "H265"
+      ],
+      "validationStatus": "valid",
+      "configuratorCompatible": true,
+      "templateRevision": 1
+    },
+    {
+      "filename": "EPL_4K_3audio_gop.json",
+      "displayName": "EPL_4K_3audio_gop",
+      "enabled": true,
+      "displayOrder": 4.5,
+      "fileSize": 390409,
+      "contentHash": "da7fd3915dc25c6c2ea0ac44ac5868aca38a1202ff2a4d870e496d01375d0875",
       "jobCount": 2,
       "detectedCodecs": [
         "H264",
@@ -315,6 +332,7 @@
     "4K_2audio.json",
     "4K_3Audio.json",
     "EPL_4K_2audio.json",
+    "EPL_4K_3audio_gop.json",
     "EPL_4KA_1audio.json",
     "EPL_4KA_2audio.json",
     "EPL_4KA_3audio.json",

@@ -2,6 +2,10 @@ param([string]$Root)
 
 . (Join-Path $PSScriptRoot 'deployment-common.ps1')
 $Root = Resolve-DeploymentRoot $Root
+if (Get-HeadendService $Root) {
+    & (Join-Path $PSScriptRoot 'stop-service.ps1') -Root $Root
+    return
+}
 $pidPath = Join-Path $Root 'config\headend-studio.pid'
 if (-not (Test-Path -LiteralPath $pidPath -PathType Leaf)) {
     Write-Output 'Headend Studio is not registered as running.'

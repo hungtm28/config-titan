@@ -300,6 +300,10 @@ rollback.
 
 ## Windows Service design
 
+For the v0.7.1 service candidate and Control UAT instructions, see
+[WINDOWS_SERVICE_DEPLOYMENT.md](WINDOWS_SERVICE_DEPLOYMENT.md). The design
+notes below describe the earlier v0.6.2 deployment phase.
+
 Use a separately approved Windows service wrapper that:
 
 - runs the same `node.exe <active release>\node_modules\next\dist\bin\next start -H 127.0.0.1 -p 3000` command;
@@ -319,6 +323,21 @@ new service wrapper/dependency is selected or installed in this phase. During
 installation, register the wrapper configuration outside Git and confirm that
 Windows Service Control Manager, not RDP or an interactive shell, owns the
 process. Do not expose port 3000 externally.
+
+### WinSW verification for a future service release
+
+The official [WinSW v2.14.2 release](https://github.com/winsw/winsw/releases/tag/v2.14.2)
+publishes `WinSW-x64.exe` with SHA-256
+`77bc980a0ad882ada588d7682ad4281fcdf4a540e6dd599e35d3a28d1f622448`.
+Verify a separately obtained copy before use:
+
+```powershell
+.\scripts\deployment\verify-winsw.ps1 -Path <path-to-WinSW-x64.exe>
+```
+
+This check does not install or run the wrapper. It does not implement or
+approve Windows Service deployment; service lifecycle and acceptance testing
+are still required.
 
 ## TITAN Live 191 one-shot validation
 

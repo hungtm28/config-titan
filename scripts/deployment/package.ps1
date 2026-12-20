@@ -1,6 +1,8 @@
 param(
-    [string]$OutputDirectory = (Join-Path (Split-Path $PSScriptRoot -Parent | Split-Path -Parent) 'artifacts'),
+    [string]$OutputDirectory,
     [string]$NodePath = (Get-Command node.exe -ErrorAction Stop).Source,
+    [Parameter(Mandatory = $true)][string]$WinSWPath,
+    [Parameter(Mandatory = $true)][string]$WinSWLicensePath,
     [string]$PackageSuffix = '',
     [switch]$SkipTests
 )
@@ -8,6 +10,7 @@ param(
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repository 'artifacts' }
 $packageJson = Get-Content -LiteralPath (Join-Path $repository 'package.json') -Raw | ConvertFrom-Json
 $version = [string]$packageJson.version
 $packageName = "HeadendStudio-v$version-win-x64$PackageSuffix.zip"
@@ -17,6 +20,10 @@ $payload = Join-Path $staging 'payload'
 
 if (-not (Test-Path -LiteralPath $NodePath -PathType Leaf)) {
     throw 'NodePath must point to a Windows x64 node.exe.'
+}
+& (Join-Path $PSScriptRoot 'verify-winsw.ps1') -Path $WinSWPath
+if (-not (Test-Path -LiteralPath $WinSWLicensePath -PathType Leaf)) {
+    throw 'The WinSW license file is required.'
 }
 $nodeVersion = & $NodePath --version
 if ($nodeVersion -ne 'v26.14.0') {
@@ -73,6 +80,12 @@ try {
     if ($LASTEXITCODE -ge 8) { throw 'Deployment script copy failed.' }
     Copy-Item -LiteralPath (Join-Path $repository 'config\runtime.env.example') -Destination (Join-Path $staging 'config\runtime.env.example')
     Copy-Item -LiteralPath (Join-Path $repository 'config\titan-live-monitoring.example.json') -Destination (Join-Path $staging 'config\titan-live-monitoring.example.json')
+    New-Item -ItemType Directory -Path (Join-Path $staging 'winsw') -Force | Out-Null
+    Copy-Item -LiteralPath $WinSWPath -Destination (Join-Path $staging 'winsw\WinSW-x64.exe')
+    Copy-Item -LiteralPath $WinSWLicensePath -Destination (Join-Path $staging 'winsw\LICENSE.txt')
+    New-Item -ItemType Directory -Path (Join-Path $staging 'docs') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repository 'docs\WINDOWS_SERVER_DEPLOYMENT.md') -Destination (Join-Path $staging 'docs\WINDOWS_SERVER_DEPLOYMENT.md')
+    Copy-Item -LiteralPath (Join-Path $repository 'docs\WINDOWS_SERVICE_DEPLOYMENT.md') -Destination (Join-Path $staging 'docs\WINDOWS_SERVICE_DEPLOYMENT.md')
 
     @'
 @echo off
@@ -103,6 +116,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\deployment
         realPollingDefault = $false
         standalone = $true
         buildCommit = (& git -C $repository rev-parse HEAD)
+        sourceModified = [bool](& git -C $repository status --porcelain)
+        winswVersion = '2.14.2'
+        winswSha256 = '77bc980a0ad882ada588d7682ad4281fcdf4a540e6dd599e35d3a28d1f622448'
     }
     $manifest | ConvertTo-Json | Set-Content (Join-Path $staging 'package-manifest.json') -Encoding UTF8
 
