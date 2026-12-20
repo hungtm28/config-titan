@@ -11,6 +11,7 @@ $deploymentLock = Enter-DeploymentLock $Root
 try {
 & (Join-Path $PSScriptRoot 'stop.ps1') -Root $Root
 $prepared = $false
+$scriptsChanged = $false
 $scriptBackup = Join-Path $Root ("config\deployment-scripts-backup-" + $ReleaseId)
 try {
     $deployArguments = @{
@@ -24,17 +25,19 @@ try {
     $prepared = $true
     $manifest = Get-DeploymentManifest $Root
     $releaseScripts = Join-Path $Root "releases\$($manifest.current)\scripts\deployment"
+    $scriptsChanged = $true
     Sync-DeploymentScripts -Root $Root -SourceDirectory $releaseScripts -BackupDirectory $scriptBackup
     & (Join-Path $Root 'scripts\deployment\start.ps1') -Root $Root -SkipLock
 }
 catch {
     try {
-        if ($prepared) {
+        if ($scriptsChanged -and (Test-Path -LiteralPath $scriptBackup -PathType Container)) {
             Restore-DeploymentScripts -Root $Root -BackupDirectory $scriptBackup
+        }
+        if ($prepared) {
             & (Join-Path $Root 'scripts\deployment\rollback.ps1') -Root $Root -SkipLock
         }
         else {
-            Restore-DeploymentScripts -Root $Root -BackupDirectory $scriptBackup
             & (Join-Path $Root 'scripts\deployment\start.ps1') -Root $Root -SkipLock
         }
     }

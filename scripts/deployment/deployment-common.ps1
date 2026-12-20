@@ -12,6 +12,121 @@ function Resolve-DeploymentRoot {
     return [System.IO.Path]::GetFullPath($Root)
 }
 
+function Test-DeploymentPortInUse {
+    return [bool](@([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
+        Where-Object { $_.Port -eq 3000 }).Count)
+}
+
+function Invoke-WrapperLogRotation {
+    param([string]$Root)
+    $log = Join-Path $Root 'logs\HeadendStudio.wrapper.log'
+    if (-not (Test-Path -LiteralPath $log -PathType Leaf) -or
+        (Get-Item -LiteralPath $log).Length -lt 10MB) { return }
+    for ($i = 4; $i -ge 1; $i--) {
+        $source = "$log.$i"
+        $target = "$log.$($i + 1)"
+        if (Test-Path -LiteralPath $source -PathType Leaf) {
+            Move-Item -LiteralPath $source -Destination $target -Force
+        }
+    }
+    Move-Item -LiteralPath $log -Destination "$log.1" -Force
+}
+
+function Assert-ApplicationJunction {
+    param([string]$Root)
+    $manifest = Get-DeploymentManifest $Root
+    if (-not $manifest -or -not $manifest.current) { throw 'No prepared current release exists.' }
+    Assert-ReleaseId ([string]$manifest.current)
+    $expected = [IO.Path]::GetFullPath((Join-Path $Root "releases\$($manifest.current)"))
+    Assert-SafeReleasePath $Root $expected
+    $item = Get-Item -LiteralPath (Join-Path $Root 'app') -Force -ErrorAction Stop
+    $targets = @($item.Target)
+    if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $targets.Count -ne 1 -or
+        -not [string]::Equals([IO.Path]::GetFullPath([string]$targets[0]), $expected, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Application junction does not match the current release.'
+    }
+}
+
+    function Assert-DeploymentStartupConfiguration {
+        param([switch]$ServiceMode)
+        $valid = $true
+        try {
+            Assert-MonitoringStartupConfiguration
+        }
+        catch {
+            if ($env:HEADEND_TITAN_LIVE_CONFIG_PATH -and $env:HEADEND_MONITORING_REAL_POLLING_ENABLED -eq '1') {
+                $valid = $false
+                $env:HEADEND_MONITORING_REAL_POLLING_ENABLED = '0'
+                Write-Warning 'Monitoring disabled for this start because multi-device configuration is invalid.'
+            }
+            else { throw }
+        }
+        if ($valid -and $env:HEADEND_TITAN_LIVE_ALLOWED_DEVICE_IDS -ne 'hn-transcoder-191') {
+            throw 'TITAN Live allowlist must contain only hn-transcoder-191.'
+        }
+        if ($valid -and $env:HEADEND_TITAN_LIVE_TLS_VERIFY -ne '1') {
+            throw 'TITAN Live TLS verification must remain enabled.'
+        }
+        if ($ServiceMode) {
+            if ($env:HOSTNAME -ne '127.0.0.1' -or $env:PORT -ne '3000') {
+                throw 'Service mode requires HOSTNAME=127.0.0.1 and PORT=3000.'
+            }
+        }
+        elseif ($env:HOSTNAME -ne '127.0.0.1' -and $env:HOSTNAME -ne 'localhost') {
+            throw 'Deployment preparation permits loopback binding only.'
+        }
+    }
+
+    function Get-HeadendService {
+        param([string]$Root)
+        $service = Get-CimInstance Win32_Service -Filter "Name='HeadendStudio'" -ErrorAction Stop
+        if ($service) {
+            $expected = [IO.Path]::GetFullPath((Join-Path $Root 'service\HeadendStudio.exe'))
+            if ($service.PathName.IndexOf('"' + $expected + '"', [StringComparison]::OrdinalIgnoreCase) -ne 0) {
+                throw 'A different HeadendStudio service is registered; refusing to manage it.'
+            }
+        }
+        return $service
+    }
+
+    function Assert-NoManualProcess {
+        param([string]$Root, [switch]$KeepStale)
+        $pidPath = Join-Path $Root 'config\headend-studio.pid'
+        if (Test-Path -LiteralPath $pidPath -PathType Leaf) {
+            $oldPid = [int](Get-Content -LiteralPath $pidPath -Raw)
+            if (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) {
+                throw 'A registered manual process is running; stop it before using the service.'
+            }
+            if (-not $KeepStale) { Remove-Item -LiteralPath $pidPath -Force }
+        }
+    }
+
+    function Set-ApplicationJunction {
+        param([string]$Root)
+        $manifest = Get-DeploymentManifest $Root
+        if (-not $manifest -or -not $manifest.current) { throw 'No prepared current release exists.' }
+        Assert-ReleaseId ([string]$manifest.current)
+        $releasePath = Join-Path $Root "releases\$($manifest.current)"
+        Assert-SafeReleasePath $Root $releasePath
+        if (-not (Test-Path -LiteralPath (Join-Path $releasePath '.next') -PathType Container)) {
+            throw 'Current release has no production build.'
+        }
+        $appPath = Join-Path $Root 'app'
+        if (Test-Path -LiteralPath $appPath) {
+            $item = Get-Item -LiteralPath $appPath -Force
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                cmd.exe /c "rmdir `"$appPath`"" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Failed to remove the application junction.' }
+            }
+            elseif ($item.PSIsContainer -and -not (Get-ChildItem -LiteralPath $appPath -Force | Select-Object -First 1)) {
+                Remove-Item -LiteralPath $appPath -Force
+            }
+            else { throw 'The app path must be empty or a release junction.' }
+        }
+        cmd.exe /c "mklink /J `"$appPath`" `"$releasePath`"" | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Failed to create application junction.' }
+    }
+
 function Import-RuntimeEnvironment {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {

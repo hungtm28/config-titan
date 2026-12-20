@@ -27,6 +27,11 @@
       "displayName": "EPL_4K_2audio",
       "displayOrder": 4
     },
+    "EPL_4K_3audio_gop.json": {
+      "enabled": true,
+      "displayName": "EPL_4K_3audio_gop",
+      "displayOrder": 4.5
+    },
     "EPL_4KA_1audio.json": {
       "enabled": true,
       "displayName": "EPL_4KA_1audio",
